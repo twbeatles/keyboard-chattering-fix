@@ -116,7 +116,9 @@ pub fn download_and_verify(
         std::fs::create_dir_all(parent)
             .map_err(|err| UpdateError::with_detail(UpdateErrorKind::SaveFailed, err))?;
     }
-    let mut file = std::fs::File::create(dest)
+    // `create_new`: never write through a file or link planted at the path
+    // (this may run as administrator).
+    let mut file = std::fs::File::create_new(dest)
         .map_err(|err| UpdateError::with_detail(UpdateErrorKind::SaveFailed, err))?;
     let (received, digest) = stream_hashed(
         response
@@ -126,6 +128,9 @@ pub fn download_and_verify(
         &mut file,
     )
     .map_err(|err| UpdateError::with_detail(UpdateErrorKind::Download, err))?;
+    // On disk before the swap: a power cut must not leave an empty program.
+    file.sync_all()
+        .map_err(|err| UpdateError::with_detail(UpdateErrorKind::SaveFailed, err))?;
     drop(file);
     if received != manifest.size {
         let _ = std::fs::remove_file(dest);

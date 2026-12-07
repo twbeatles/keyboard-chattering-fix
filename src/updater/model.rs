@@ -32,10 +32,13 @@ pub struct UpdateManifest {
 #[derive(Debug, Clone)]
 pub struct StagedUpdate {
     pub helper: PathBuf,
+    /// `helper` is a throwaway copy in %TEMP%. False when the installed
+    /// helper runs directly (administrator), which must never be deleted.
+    pub helper_is_copy: bool,
     pub current_exe: PathBuf,
     pub replacement: PathBuf,
     /// Verified at download time and re-checked by the helper right before the
-    /// swap, since the staged file waits in %TEMP% until this process exits.
+    /// swap, since the staged file waits on disk until this process exits.
     pub sha256: String,
     /// Flags to restore on the relaunched instance.
     pub relaunch_args: Vec<String>,

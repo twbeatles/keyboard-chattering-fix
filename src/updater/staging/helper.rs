@@ -131,10 +131,10 @@ pub(super) fn helper_compatible(stamp: Option<&BinaryStamp>, app_version: &str) 
     true
 }
 
-pub fn resolve_helper(current_exe: &Path) -> Result<PathBuf, UpdateError> {
+/// The helper installed beside the app, and nothing else: the only one an
+/// administrator instance may run.
+pub(super) fn resolve_installed_helper(current_exe: &Path) -> Result<PathBuf, UpdateError> {
     let current_dir = current_exe.parent().unwrap_or_else(|| Path::new("."));
-    // The copy beside the app is authoritative: a present-but-unusable file
-    // fails loudly instead of silently falling through to a dev-tree copy.
     let beside = current_dir.join(HELPER_FILENAME);
     if beside.exists() {
         if !helper_looks_valid(&beside) {
@@ -144,6 +144,16 @@ pub fn resolve_helper(current_exe: &Path) -> Result<PathBuf, UpdateError> {
             return Err(UpdateError::new(UpdateErrorKind::HelperVersionMismatch));
         }
         return Ok(beside);
+    }
+    Err(UpdateError::new(UpdateErrorKind::HelperMissing))
+}
+
+pub fn resolve_helper(current_exe: &Path) -> Result<PathBuf, UpdateError> {
+    let current_dir = current_exe.parent().unwrap_or_else(|| Path::new("."));
+    // The copy beside the app is authoritative: a present-but-unusable file
+    // fails loudly instead of silently falling through to a dev-tree copy.
+    if current_dir.join(HELPER_FILENAME).exists() {
+        return resolve_installed_helper(current_exe);
     }
     // Dev-tree fallbacks (best effort, same validity bar).
     for cand in [

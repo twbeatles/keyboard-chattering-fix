@@ -16,6 +16,10 @@
     acknowledged and runs, and `--check-helper` still accepts the helper next
     to the updated app (the helper itself is never replaced by an update).
     The network/signature half of the update is covered by unit tests.
+.PARAMETER InPlace
+    The administrator layout: the installed helper runs directly and the
+    replacement is staged beside the app, nothing in %TEMP%. (Elevation
+    itself is not needed to exercise the layout.)
 .PARAMETER Build
     Rebuild the debug binaries first.
 .PARAMETER HelperExe
@@ -23,7 +27,7 @@
     already published release (`gh release download v0.2.0 -p kcfix-updater.exe`)
     to prove the current app still drives helpers that installs already have.
 #>
-param([switch]$Build, [string]$HelperExe)
+param([switch]$Build, [string]$HelperExe, [switch]$InPlace)
 
 . (Join-Path $PSScriptRoot "common.ps1")
 
@@ -56,21 +60,26 @@ try {
     foreach ($round in 1..2) {
         Write-Host "Round $round"
         $marker = "KCFIX-E2E-ROUND-$round"
-        $replacement = Join-Path $env:TEMP ("KeyboardChatteringFix_update_e2e_{0}_{1}.exe" -f $round, [Guid]::NewGuid().ToString("N").Substring(0, 8))
+        $stageDir = if ($InPlace) { $install } else { $env:TEMP }
+        $replacement = Join-Path $stageDir ("KeyboardChatteringFix_update_e2e_{0}_{1}.exe" -f $round, [Guid]::NewGuid().ToString("N").Substring(0, 8))
         Copy-Item $bins.App $replacement
         # Bytes appended after the PE image are ignored by the loader.
         $fs = [IO.File]::Open($replacement, "Append")
         try { $m = [Text.Encoding]::ASCII.GetBytes($marker); $fs.Write($m, 0, $m.Length) } finally { $fs.Dispose() }
         $sha = (Get-FileHash -Algorithm SHA256 $replacement).Hash.ToLowerInvariant()
 
-        # The app runs a staged copy of the helper, never the one in place.
-        $helperCopy = Join-Path $env:TEMP ("kcfix-updater_helper_e2e_{0}.exe" -f [Guid]::NewGuid().ToString("N").Substring(0, 8))
-        Copy-Item (Join-Path $install "kcfix-updater.exe") $helperCopy
-        $staged += $helperCopy, $replacement
+        $helperRun = Join-Path $install "kcfix-updater.exe"
+        if (-not $InPlace) {
+            # A normal instance runs a staged copy of the helper.
+            $helperRun = Join-Path $env:TEMP ("kcfix-updater_helper_e2e_{0}.exe" -f [Guid]::NewGuid().ToString("N").Substring(0, 8))
+            Copy-Item (Join-Path $install "kcfix-updater.exe") $helperRun
+            $staged += $helperRun
+        }
+        $staged += $replacement
 
         $args = @("--pid", "0", "--current", "`"$app`"", "--replacement", "`"$replacement`"",
                   "--timeout-secs", "120", "--sha256", $sha)
-        $helper = Start-AppProcess -Exe $helperCopy -AppData $appData.Root -Arguments $args -Environment @{ KCFIX_LANG = "en" }
+        $helper = Start-AppProcess -Exe $helperRun -AppData $appData.Root -Arguments $args -Environment @{ KCFIX_LANG = "en" }
         $finished = $helper.WaitForExit(120000)
         if (-not $finished) { $helper.Kill() }
         Assert-Check ($finished -and $helper.ExitCode -eq 0) "helper finished with exit 0 (exit $($helper.ExitCode))"

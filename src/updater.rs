@@ -33,7 +33,7 @@ pub use manifest::{expected_artifact_url, is_valid_artifact_url, parse_and_verif
 pub use model::{MANIFEST_URL, RELEASE_DOWNLOAD_PREFIX, StagedUpdate, USER_AGENT, UpdateManifest};
 pub use staging::{
     apply_update, cleanup_stale_staging, describe_helper, discard_staged, end_update, helper_args,
-    launch_helper, prepare_update, relaunch_args_from, resolve_helper, stage_helper,
-    try_begin_update, unique_staging_path, unix_now, update_in_progress,
+    install_dir_writable, launch_helper, prepare_update, relaunch_args_from, resolve_helper,
+    stage_helper, try_begin_update, unique_staging_path, unix_now, update_in_progress,
 };
 pub use version::{is_newer, version_tuple};

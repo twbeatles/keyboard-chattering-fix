@@ -77,7 +77,12 @@ fn acknowledge_update_handshake() {
         }
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(500));
-            let _ = std::fs::write(&path, std::process::id().to_string());
+            // `create_new`: the path is in %TEMP% and this process may be
+            // an administrator one, so never overwrite what is there.
+            if let Ok(mut file) = std::fs::File::create_new(&path) {
+                let _ =
+                    std::io::Write::write_all(&mut file, std::process::id().to_string().as_bytes());
+            }
         });
     }
 }

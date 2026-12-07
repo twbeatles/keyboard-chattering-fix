@@ -27,6 +27,9 @@ jobs:
       - name: Update swap with the freshly built helper
         shell: pwsh
         run: powershell -ExecutionPolicy Bypass -File .\scripts\e2e\update_swap_e2e.ps1
+      - name: Update swap, administrator layout
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File .\scripts\e2e\update_swap_e2e.ps1 -InPlace
       - name: Update swap with the latest published helper
         shell: pwsh
         env:

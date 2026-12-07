@@ -9,7 +9,10 @@ use super::helper::{
     resolve_helper,
 };
 use super::launch::{HELPER_EXIT_TIMEOUT_SECS, helper_args, relaunch_args_from};
-use super::stage::{cleanup_staging_dir, is_staging_file_name, unique_staging_path};
+use super::stage::{
+    cleanup_staging_dir, discard_staged, install_dir_writable, is_staging_file_name,
+    staging_layout, unique_staging_path,
+};
 
 /// Serializes tests that mutate the process-global single-flight flag,
 /// since the test runner executes test fns on parallel threads.
@@ -184,6 +187,7 @@ fn helper_compatible_rejects_out_of_range_or_foreign() {
 fn helper_args_pass_exit_timeout_and_hash() {
     let staged = StagedUpdate {
         helper: PathBuf::from(r"C:\t\h.exe"),
+        helper_is_copy: true,
         current_exe: PathBuf::from(r"C:\app\a.exe"),
         replacement: PathBuf::from(r"C:\t\r.exe"),
         sha256: "ab".repeat(32),
@@ -232,4 +236,61 @@ fn staging_leftovers_are_recognized_by_name_only() {
     assert!(is_staging_file_name(
         &made.file_name().unwrap().to_string_lossy()
     ));
+}
+
+#[test]
+fn elevated_staging_never_touches_temp() {
+    let dir = std::env::temp_dir().join(format!("kcfix_elevated_layout_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let app = dir.join("app.exe");
+    let helper = dir.join(HELPER_FILENAME);
+    std::fs::write(&helper, b"MZ-helper-bytes").unwrap();
+
+    let layout = staging_layout(&app, "0.9.9", true).unwrap();
+    // The installed helper itself, and a download beside the app.
+    assert_eq!(layout.helper, helper);
+    assert!(!layout.helper_is_copy);
+    assert_eq!(layout.replacement.parent(), Some(dir.as_path()));
+    assert!(is_staging_file_name(
+        &layout.replacement.file_name().unwrap().to_string_lossy()
+    ));
+
+    // Discarding must not delete the installed helper.
+    std::fs::write(&layout.replacement, b"fake").unwrap();
+    discard_staged(&StagedUpdate {
+        helper: layout.helper,
+        helper_is_copy: layout.helper_is_copy,
+        current_exe: app,
+        replacement: layout.replacement.clone(),
+        sha256: String::new(),
+        relaunch_args: Vec::new(),
+    });
+    assert!(helper.exists());
+    assert!(!layout.replacement.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn elevated_staging_ignores_dev_tree_helpers() {
+    let dir = std::env::temp_dir().join(format!("kcfix_elevated_dev_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("target/debug")).unwrap();
+    std::fs::write(dir.join("target/debug").join(HELPER_FILENAME), b"MZ-dev").unwrap();
+    let app = dir.join("app.exe");
+    assert!(resolve_helper(&app).is_ok());
+    assert!(staging_layout(&app, "0.9.9", true).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn unwritable_install_folder_is_detected_before_downloading() {
+    let dir = std::env::temp_dir().join(format!("kcfix_writable_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    assert!(install_dir_writable(&dir.join("app.exe")));
+    // The probe leaves nothing behind.
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+    assert!(!install_dir_writable(&dir.join("missing").join("app.exe")));
+    let _ = std::fs::remove_dir_all(&dir);
 }
