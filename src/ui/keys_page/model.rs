@@ -10,7 +10,7 @@
 use super::super::history::threshold_cell;
 use super::super::keys::vk_name;
 use crate::{
-    debounce::{GAP_BUCKETS, GapHistogram},
+    debounce::{GAP_BUCKETS, GapHistogram, KeySet},
     i18n::{Strings, fill},
     recommend::{Advice, recommend},
 };
@@ -86,6 +86,19 @@ pub(crate) fn advice_line(s: &Strings, vk: u8, advice: Advice) -> String {
             &[&name, &ms.to_string(), &chatter_below_ms.to_string()],
         ),
         Advice::Overlap => fill(s.advice_overlap_fmt, &[&name]),
+    }
+}
+
+/// "Capped keys: Space, Left, …", or the empty-list hint.
+pub(crate) fn repeat_keys_line(s: &Strings, keys: &KeySet) -> String {
+    let names: Vec<String> = (0..=255u8)
+        .filter(|&vk| keys[vk as usize])
+        .map(vk_name)
+        .collect();
+    if names.is_empty() {
+        s.repeat_keys_none.to_string()
+    } else {
+        fill(s.repeat_keys_fmt, &[&names.join(", ")])
     }
 }
 

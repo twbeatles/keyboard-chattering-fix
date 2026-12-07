@@ -23,9 +23,14 @@ use super::super::{
     state::{SAVED, current_lang},
     text::{combo_sel, get_text, set_text},
 };
-use super::model::{advice_line, changes_text, prefill_ms, suggested_changes};
+use super::model::{advice_line, changes_text, prefill_ms, repeat_keys_line, suggested_changes};
 use super::table::{STATE, SUPPRESS_SELECT, invalidate, list, picker_vks, refresh, take_snapshot};
-use crate::{app::state::SHARED, i18n::strings, recommend::recommend};
+use crate::{
+    app::state::SHARED,
+    debounce::{KeySet, can_be_repeat_key},
+    i18n::strings,
+    recommend::recommend,
+};
 
 /// Select (and scroll to) one list row, or clear the selection.
 pub(super) unsafe fn select_row(hwnd: HWND, row: Option<usize>) {
@@ -251,13 +256,83 @@ pub(crate) unsafe fn apply_mouse_threshold(hwnd: HWND) {
     }
 }
 
+/// Repaint the list and advice after a repeat-tap change.
+unsafe fn after_repeat_change(hwnd: HWND, written: bool) {
+    unsafe {
+        invalidate();
+        refresh(hwnd, true);
+        if let Some(saved) = SAVED.get() {
+            let keys = saved.lock().unwrap().repeat_keys;
+            show_repeat_keys(hwnd, &keys);
+        }
+        if !written {
+            let s = strings(current_lang());
+            msg_box(hwnd, s.title, s.save_failed, MB_OK | MB_ICONWARNING);
+        }
+    }
+}
+
+/// The line under the repeat-tap controls naming the keys on the list.
+pub(crate) unsafe fn show_repeat_keys(hwnd: HWND, keys: &KeySet) {
+    unsafe {
+        set_text(
+            hwnd,
+            ID_REPEAT_KEYS,
+            &repeat_keys_line(strings(current_lang()), keys),
+        );
+    }
+}
+
+pub(crate) unsafe fn on_repeat_toggled(hwnd: HWND, on: bool) {
+    unsafe {
+        let written = settings_form::set_repeat_tap(|s| s.repeat_cap = on);
+        after_repeat_change(hwnd, written);
+    }
+}
+
+/// Repeat-tap "Apply": the cap in the edit box.
+pub(crate) unsafe fn apply_repeat_cap(hwnd: HWND) {
+    unsafe {
+        let Ok(ms) = get_text(hwnd, ID_REPEAT_EDIT).parse::<u64>() else {
+            let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONWARNING);
+            return;
+        };
+        let written = settings_form::set_repeat_tap(|s| s.repeat_cap_ms = ms);
+        // Show the value in use (clamped to 1–1000).
+        set_text(hwnd, ID_REPEAT_EDIT, &ms.clamp(1, 1000).to_string());
+        after_repeat_change(hwnd, written);
+    }
+}
+
+/// Put the picked key on the repeat-tap list, or take it off.
+pub(crate) unsafe fn toggle_repeat_key(hwnd: HWND) {
+    unsafe {
+        let Some(vk) = picked_vk(hwnd) else {
+            return;
+        };
+        if !can_be_repeat_key(vk as usize) {
+            // Mouse buttons and Shift/Ctrl have windows of their own.
+            let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONWARNING);
+            return;
+        }
+        let written = settings_form::set_repeat_tap(|s| {
+            s.repeat_keys[vk as usize] = !s.repeat_keys[vk as usize];
+        });
+        after_repeat_change(hwnd, written);
+    }
+}
+
 /// Enter on the Keys tab applies the field it was pressed in.
 pub(crate) unsafe fn on_enter(hwnd: HWND) {
     unsafe {
-        let in_mouse_field = GetDlgItem(Some(hwnd), ID_MOUSE_MS_EDIT)
-            .is_ok_and(|edit| windows::Win32::UI::Input::KeyboardAndMouse::GetFocus() == edit);
-        if in_mouse_field {
+        let focused = |id| {
+            GetDlgItem(Some(hwnd), id)
+                .is_ok_and(|edit| windows::Win32::UI::Input::KeyboardAndMouse::GetFocus() == edit)
+        };
+        if focused(ID_MOUSE_MS_EDIT) {
             apply_mouse_threshold(hwnd);
+        } else if focused(ID_REPEAT_EDIT) {
+            apply_repeat_cap(hwnd);
         } else {
             apply_override(hwnd);
         }

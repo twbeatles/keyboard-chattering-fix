@@ -190,6 +190,22 @@ pub(crate) fn set_mouse_threshold(ms: u64) -> (u64, bool) {
     (ms, written)
 }
 
+/// Repeat-tap card (Keys tab): switch, cap and key list apply and save at
+/// once. `change` edits the saved settings, which then go to the filter.
+pub(crate) fn set_repeat_tap(change: impl FnOnce(&mut Settings)) -> bool {
+    let mut updated = None;
+    let written = persist_with(|s| {
+        change(s);
+        s.repeat_cap_ms = s.repeat_cap_ms.clamp(1, 1000);
+        updated = Some((s.repeat_cap.then_some(s.repeat_cap_ms), s.repeat_keys));
+    });
+    if let (Some((cap, keys)), Some(shared)) = (updated, SHARED.get()) {
+        shared.lock().unwrap().debouncer.set_repeat_tap(cap, &keys);
+    }
+    history::invalidate();
+    written
+}
+
 /// Timer tick: persist counters every few minutes when they changed, so a
 /// crash or a forced shutdown loses at most one interval (ISSUE-004).
 pub(crate) unsafe fn autosave_tick() {

@@ -123,6 +123,7 @@ pub(crate) unsafe fn load_into_form(hwnd: HWND, init: &Settings) {
         set_toggle(hwnd, ID_TOGGLE_RECORD_ALL, init.record_all_keys);
         set_toggle(hwnd, ID_TOGGLE_MOUSE, init.filter_mouse);
         set_toggle(hwnd, ID_TOGGLE_WHEEL, init.filter_wheel);
+        set_toggle(hwnd, ID_TOGGLE_REPEAT, init.repeat_cap);
         set_toggle(
             hwnd,
             ID_TOGGLE_AUTO_FULLSCREEN,

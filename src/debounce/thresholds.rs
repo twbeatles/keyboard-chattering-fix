@@ -1,7 +1,7 @@
 //! Filter configuration: thresholds, baselines, and release deferral.
 use super::filter::Debouncer;
 use super::types::{
-    MeasureFrom, RELEASE_DEFER_MAX_MS, WHEEL_REVERSE_MS, WHEEL_VK, is_mouse_button,
+    KeySet, MeasureFrom, RELEASE_DEFER_MAX_MS, WHEEL_REVERSE_MS, WHEEL_VK, is_mouse_button,
     is_unfiltered_modifier,
 };
 use std::time::Duration;
@@ -38,6 +38,13 @@ impl Debouncer {
 
     pub fn mouse_threshold_ms(&self) -> u64 {
         self.mouse_threshold.as_millis() as u64
+    }
+
+    /// Repeat-tap keys: the global window is capped at `cap_ms` for `keys`
+    /// (`None` switches the cap off).
+    pub fn set_repeat_tap(&mut self, cap_ms: Option<u64>, keys: &KeySet) {
+        self.repeat_cap = cap_ms.map(|m| Duration::from_millis(m.clamp(1, 1000)));
+        self.repeat_keys = *keys;
     }
 
     pub fn measure_from(&self) -> MeasureFrom {
@@ -97,7 +104,8 @@ impl Debouncer {
     }
 
     /// Threshold without any app profile: the wheel window, the mouse
-    /// window, the zero-modifier rule, or the global window.
+    /// window, the zero-modifier rule, or the global window (capped for
+    /// repeat-tapped keys).
     fn base_threshold(&self, vk: usize) -> Duration {
         if vk == WHEEL_VK {
             Duration::from_millis(WHEEL_REVERSE_MS)
@@ -105,6 +113,10 @@ impl Debouncer {
             self.mouse_threshold
         } else if is_unfiltered_modifier(vk) {
             Duration::ZERO
+        } else if let Some(cap) = self.repeat_cap
+            && self.repeat_keys[vk]
+        {
+            self.global_threshold.min(cap)
         } else {
             self.global_threshold
         }

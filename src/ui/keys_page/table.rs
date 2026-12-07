@@ -20,10 +20,10 @@ use super::super::{
     ids::*,
     keys::{selectable_vks, vk_name},
     layout::{Page, current_page, showing_cleaning},
-    state::current_lang,
+    state::{SAVED, current_lang},
     text::{fill_combo, set_text},
 };
-use super::actions::{select_row, update_advice};
+use super::actions::{select_row, show_repeat_keys, update_advice};
 use super::model::{KeyRow, KeysSnapshot, render_rows};
 use crate::{
     app::state::SHARED,
@@ -113,10 +113,14 @@ pub(crate) unsafe fn init(hwnd: HWND) {
         let names: Vec<String> = picker_vks().iter().map(|&vk| vk_name(vk)).collect();
         let refs: Vec<&str> = names.iter().map(String::as_str).collect();
         fill_combo(hwnd, ID_KEYS_COMBO, &refs, 0);
-        for id in [ID_KEYS_EDIT, ID_MOUSE_MS_EDIT] {
+        for id in [ID_KEYS_EDIT, ID_MOUSE_MS_EDIT, ID_REPEAT_EDIT] {
             if let Ok(edit) = GetDlgItem(Some(hwnd), id) {
                 SendMessageW(edit, EM_SETLIMITTEXT, Some(WPARAM(4)), Some(LPARAM(0)));
             }
+        }
+        if let Some(saved) = SAVED.get() {
+            let ms = saved.lock().unwrap().repeat_cap_ms;
+            set_text(hwnd, ID_REPEAT_EDIT, &ms.to_string());
         }
         let mouse_ms = SHARED
             .get()
@@ -142,6 +146,10 @@ pub(crate) unsafe fn apply_language(hwnd: HWND) {
             set_columns(lv, &columns(strings(current_lang())));
         }
         STATE.lock().unwrap().advice_text.clear();
+        if let Some(saved) = SAVED.get() {
+            let keys = saved.lock().unwrap().repeat_keys;
+            show_repeat_keys(hwnd, &keys);
+        }
         refresh(hwnd, true);
         update_advice(hwnd);
     }

@@ -680,6 +680,50 @@ pub(crate) static SPECS: &[Spec] = &[
         (32, 566, 416, 34),
         Some(|s| s.keys_note),
     ),
+    // Keys & mouse: repeat-tap card
+    c(
+        ID_TOGGLE_REPEAT,
+        Kind::Toggle,
+        KEYS,
+        (32, 614, 416, 24),
+        Some(|s| s.repeat_cap),
+    ),
+    c(
+        ID_REPEAT_LABEL,
+        Kind::Label,
+        KEYS,
+        (32, 647, 150, 20),
+        Some(|s| s.repeat_cap_label),
+    ),
+    c(
+        ID_REPEAT_EDIT,
+        Kind::NumberEdit,
+        KEYS,
+        (190, 644, 56, 25),
+        None,
+    ),
+    c(
+        ID_REPEAT_UNIT,
+        Kind::Label,
+        KEYS,
+        (252, 647, 26, 20),
+        Some(|s| s.unit_ms),
+    ),
+    c(
+        ID_BTN_REPEAT_SET,
+        Kind::Button,
+        KEYS,
+        (282, 642, 56, 29),
+        Some(|s| s.key_set_btn),
+    ),
+    c(
+        ID_BTN_REPEAT_KEY,
+        Kind::Button,
+        KEYS,
+        (344, 642, 104, 29),
+        Some(|s| s.repeat_key_btn),
+    ),
+    c(ID_REPEAT_KEYS, Kind::Hint, KEYS, (32, 674, 416, 36), None),
     // Save row (Settings + Advanced)
     w(
         ID_BTN_SAVE,

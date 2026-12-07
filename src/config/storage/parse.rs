@@ -128,6 +128,24 @@ pub(super) fn parse(text: &str) -> Settings {
     {
         s.mouse_threshold_ms = n.clamp(1, 1000);
     }
+    if let Some(v) = map.get("bRepeatTapCap") {
+        s.repeat_cap = v != "0";
+    }
+    if let Some(v) = map.get("iRepeatTapThreshold")
+        && let Ok(n) = v.parse::<u64>()
+    {
+        s.repeat_cap_ms = n.clamp(1, 1000);
+    }
+    // Hex codes, comma separated; an empty value is an empty list.
+    if let Some(v) = map.get("sRepeatTapKeys") {
+        s.repeat_keys = [false; 256];
+        for vk in v
+            .split(',')
+            .filter_map(|h| u8::from_str_radix(h.trim(), 16).ok())
+        {
+            s.repeat_keys[vk as usize] = true;
+        }
+    }
     if let Some(v) = map.get("iReleaseDeferMs")
         && let Ok(n) = v.parse::<u64>()
     {

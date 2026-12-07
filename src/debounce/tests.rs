@@ -1,4 +1,4 @@
-use super::types::{VK_PACKET, VK_PROCESSKEY, WHEEL_REVERSE_MS};
+use super::types::{REPEAT_TAP_CAP_MS, VK_PACKET, VK_PROCESSKEY, WHEEL_REVERSE_MS};
 use super::*;
 use std::time::Duration;
 
@@ -849,4 +849,43 @@ fn measured_gaps_can_be_restored_and_cleared() {
     d.clear_gap_histograms();
     assert_eq!(d.gap_histograms().iter().flatten().sum::<u32>(), 0);
     assert_eq!(d.per_key_presses[0x41], 2, "counters are kept");
+}
+
+/// Arrows, Space and the editing keys are tapped in quick succession on
+/// purpose: a wide global window swallowed those taps.
+#[test]
+fn repeat_tapped_keys_cap_the_global_window() {
+    for vk in [0x08usize, 0x20, 0x21, 0x22, 0x25, 0x26, 0x27, 0x28, 0x2E] {
+        let mut d = Debouncer::new(50);
+        assert!(d.decide(vk, KeyEventKind::Down, ms(0)));
+        assert!(d.decide(vk, KeyEventKind::Up, ms(80)));
+        assert!(
+            d.decide(vk, KeyEventKind::Down, ms(105)),
+            "quick tap of {vk:#04x}"
+        );
+        assert!(d.decide(vk, KeyEventKind::Up, ms(180)));
+        assert!(
+            !d.decide(vk, KeyEventKind::Down, ms(204)),
+            "bounce of {vk:#04x}"
+        );
+    }
+    let mut d = Debouncer::new(10);
+    assert_eq!(d.key_threshold_ms(0x28), (10, false), "never widens");
+    d.set_threshold_ms(50);
+    assert_eq!(d.key_threshold_ms(0x28), (REPEAT_TAP_CAP_MS, false));
+    assert_eq!(d.key_threshold_ms(0x41), (50, false));
+    d.set_key_threshold(0x28, Some(60));
+    assert_eq!(d.key_threshold_ms(0x28), (60, true), "per-key wins");
+}
+
+#[test]
+fn repeat_tap_cap_can_be_switched_off_and_its_keys_changed() {
+    let mut d = Debouncer::new(50);
+    d.set_repeat_tap(None, &default_repeat_keys());
+    assert_eq!(d.key_threshold_ms(0x28), (50, false));
+    let mut keys = [false; 256];
+    keys[0x57] = true; // W
+    d.set_repeat_tap(Some(15), &keys);
+    assert_eq!(d.key_threshold_ms(0x57), (15, false));
+    assert_eq!(d.key_threshold_ms(0x28), (50, false), "taken off the list");
 }

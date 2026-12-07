@@ -5,8 +5,8 @@
 
 use crate::{
     debounce::{
-        Debouncer, GAP_BUCKETS, GapHistogram, MOUSE_THRESHOLD_DEFAULT_MS, MeasureFrom,
-        THRESHOLD_DEFAULT_MS,
+        Debouncer, GAP_BUCKETS, GapHistogram, KeySet, MOUSE_THRESHOLD_DEFAULT_MS, MeasureFrom,
+        REPEAT_TAP_CAP_MS, THRESHOLD_DEFAULT_MS, default_repeat_keys,
     },
     i18n::{Language, LanguagePref, system_language},
 };
@@ -44,6 +44,12 @@ pub struct Settings {
     pub per_key_ms: [Option<u64>; 256],
     /// Block window of mouse buttons without their own (`iMouseThreshold`).
     pub mouse_threshold_ms: u64,
+    /// Cap the global window of `repeat_keys` (`bRepeatTapCap`).
+    pub repeat_cap: bool,
+    /// The cap in ms (`iRepeatTapThreshold`).
+    pub repeat_cap_ms: u64,
+    /// Keys tapped in quick succession on purpose (`sRepeatTapKeys`).
+    pub repeat_keys: KeySet,
     pub measure_from: MeasureFrom,
     pub min_chatter_ms: u64,
     pub exclude_injected: bool,
@@ -131,6 +137,14 @@ impl Settings {
         self.per_key_ms = disk.per_key_ms;
     }
 
+    /// Hand the repeat-tap settings to the filter.
+    pub fn apply_repeat_tap(&self, d: &mut Debouncer) {
+        d.set_repeat_tap(
+            self.repeat_cap.then_some(self.repeat_cap_ms),
+            &self.repeat_keys,
+        );
+    }
+
     /// Take the counters and measured gaps from the live filter (they are
     /// owned by it, not by the file). Gaps measured from another baseline
     /// than `self.measure_from` are not taken: they would mean something
@@ -206,6 +220,9 @@ impl Default for Settings {
             language: LanguagePref::Auto,
             per_key_ms: [None; 256],
             mouse_threshold_ms: MOUSE_THRESHOLD_DEFAULT_MS,
+            repeat_cap: true,
+            repeat_cap_ms: REPEAT_TAP_CAP_MS,
+            repeat_keys: default_repeat_keys(),
             measure_from: MeasureFrom::Release,
             min_chatter_ms: 0,
             exclude_injected: true,

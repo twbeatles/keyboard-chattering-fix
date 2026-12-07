@@ -20,6 +20,15 @@ pub(super) fn measure_from_value(m: MeasureFrom) -> &'static str {
     }
 }
 
+/// `sRepeatTapKeys` value: `08,20,25`.
+pub(super) fn key_set_value(keys: &crate::debounce::KeySet) -> String {
+    let list: Vec<String> = (0..256)
+        .filter(|&vk| keys[vk])
+        .map(|vk| format!("{vk:02X}"))
+        .collect();
+    list.join(",")
+}
+
 /// `hist.XX` lines for every key with measured gaps (empty when none).
 pub(super) fn histogram_lines(s: &Settings) -> String {
     let mut text = String::new();

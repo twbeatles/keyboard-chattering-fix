@@ -45,7 +45,7 @@ Just launch it and leave it in the system tray: it blocks accidental bounces in 
 ### Key Features
 
 #### 1. Smart Real-Time Filtering
-- **Blocks bounces, keeps real typing**: Only ignores rapid unintended re-presses within your block window (default **35 ms** from key release). Normal fast typing, held-key auto-repeat, and software input (IMEs, AutoHotkey, remote desktop) pass through cleanly.
+- **Blocks bounces, keeps real typing**: Only ignores rapid unintended re-presses within your block window (default **35 ms** from key release). Normal fast typing, held-key auto-repeat, and software input (IMEs, AutoHotkey, remote desktop) pass through cleanly. Space, the arrows, Backspace, Delete and Page Up/Down are tapped in quick succession on purpose, so the global threshold is capped at **25 ms** for them (a per-key value overrides this). The **Keys/Mouse** tab switches this off, changes the cap, and adds or removes keys.
 - **Optional mouse button filtering**: Stops single clicks on left, right, middle, or side mouse buttons from firing twice, using a separate default window (**30 ms**) so intentional double-clicks keep working.
 - **Optional wheel reversal filtering**: Stops a worn wheel encoder from briefly scrolling the other way (blocks an opposite-direction tick within **80 ms**; same-direction scrolling always passes, `key.0A` tunes the window).
 - **Hold stabilization (`Release delay`)**: Optionally holds back a key or button release for a short window (e.g. 20–40 ms) so a brief mid-hold contact flicker doesn't drop a mouse drag or interrupt movement in games.
@@ -134,6 +134,9 @@ bFilterWheel=0         # Also filter wheel reversals (scroll jumping the other w
 bAutoCheckUpdate=1     # Check for updates automatically about once a week (1=On)
 iLastUpdateCheck=0     # Unix time of the last finished update check (managed by the program)
 iMouseThreshold=30     # Block window of mouse buttons without their own key.XX (ms, 1–1000)
+bRepeatTapCap=1        # Cap the global threshold for keys you tap quickly (1=On)
+iRepeatTapThreshold=25 # That cap in ms (1–1000)
+sRepeatTapKeys=08,20,21,22,25,26,27,28,2E  # Those keys, as hex virtual-key codes
 iReleaseDeferMs=0      # Hold releases of held keys back this long (0=off, 0–100; 20–40 typical)
 sAutoDisableApps=      # Pause while these apps are in front, e.g. "game.exe; obs64.exe"
 sAppProfiles=          # Per-app block windows, e.g. "game.exe=80; editor.exe=25" (0 = never filter)
@@ -212,7 +215,7 @@ The compiled binary is created at `target/release/keyboard-chattering-fix.exe`.
 ### 주요 기능
 
 #### 1. 똑똑한 실시간 채터링 차단
-- **튀는 입력만 정밀 차단**: 키를 뗀 직후 아주 짧은 시간(기본 **35 ms**) 안에 다시 들어오는 오입력만 막아 줍니다. 평소 타자, 키를 꾹 누르는 연속 입력(오토리핏), 한글 쌍자음 입력(`ㅆ`, `뺐`, `있습니다` 등), 원격 데스크톱 및 매크로 프로그램 입력은 자연스럽게 통과합니다.
+- **튀는 입력만 정밀 차단**: 키를 뗀 직후 아주 짧은 시간(기본 **35 ms**) 안에 다시 들어오는 오입력만 막아 줍니다. 평소 타자, 키를 꾹 누르는 연속 입력(오토리핏), 한글 쌍자음 입력(`ㅆ`, `뺐`, `있습니다` 등), 원격 데스크톱 및 매크로 프로그램 입력은 자연스럽게 통과합니다. 스페이스·방향키·Backspace·Delete·Page Up/Down은 일부러 빠르게 연타하는 키라서 전역 기준을 최대 **25 ms**까지만 적용합니다(키별 기준을 정하면 그 값이 우선). [키·마우스] 탭에서 이 기능을 끄거나, 상한을 바꾸거나, 키를 넣고 뺄 수 있습니다.
 - **마우스 버튼 채터링 방지 (선택)**: 왼쪽·오른쪽·가운데·측면 버튼의 원치 않는 더블클릭도 막아 줍니다. 의도적인 빠른 더블클릭이 씹히지 않도록 마우스에는 별도 기준(기본 **30 ms**)을 적용합니다.
 - **마우스 휠 튐 방지 (선택)**: 마모된 휠이 반대 방향으로 잠깐 튀는 스크롤을 막아 줍니다(반대 방향 틱이 **80 ms** 안에 오면 차단, 같은 방향 스크롤은 항상 통과, `key.0A`로 조절).
 - **눌림 유지 보정 (`떼기 확인 시간`)**: 키나 버튼을 누르고 있는 도중 접점이 미세하게 떨어졌다 붙는 현상을 보완해(예: 20~40 ms 설정), 게임 중 이동 끊김이나 마우스 드래그 풀림을 줄여 줍니다.
@@ -301,6 +304,9 @@ bFilterWheel=0         # 마우스 휠 튐(반대 방향 스크롤)도 막기 (1
 bAutoCheckUpdate=1     # 업데이트를 자동으로 확인 (주 1회 정도, 1=켜짐)
 iLastUpdateCheck=0     # 마지막 업데이트 확인 시각(Unix 시간, 프로그램이 관리)
 iMouseThreshold=30     # 개별 key.XX가 없는 마우스 버튼의 차단 기준(ms, 1~1000)
+bRepeatTapCap=1        # 빠르게 연타하는 키는 전역 기준에 상한 적용 (1=켜짐)
+iRepeatTapThreshold=25 # 그 상한(ms, 1~1000)
+sRepeatTapKeys=08,20,21,22,25,26,27,28,2E  # 연타 키 목록(16진 가상 키 코드)
 iReleaseDeferMs=0      # 누르고 있는 키의 뗌을 이만큼 보류 (0=끔, 0~100, 보통 20~40)
 sAutoDisableApps=      # 이 프로그램이 앞에 있으면 잠시 멈춤 (예: "game.exe; obs64.exe")
 sAppProfiles=          # 앱별 차단 기준 (예: "game.exe=80; editor.exe=25", 0 = 그 앱은 거르지 않음)

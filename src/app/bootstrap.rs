@@ -39,6 +39,7 @@ fn init_shared(settings: &config::Settings) {
             debouncer.set_key_threshold(vk as u8, Some(*ms));
         }
     }
+    settings.apply_repeat_tap(&mut debouncer);
     debouncer.set_measure_from(settings.measure_from);
     debouncer.set_min_chatter_ms(settings.min_chatter_ms);
     debouncer.set_release_defer_ms(settings.release_defer_ms);

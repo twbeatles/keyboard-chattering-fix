@@ -161,3 +161,12 @@ fn prefill_takes_the_suggestion_else_the_current_window() {
     assert_eq!(prefill_ms(&snap, 0x20), 80);
     assert_eq!(prefill_ms(&snap, 0x01), 50);
 }
+
+#[test]
+fn repeat_keys_line_names_the_keys_or_says_there_are_none() {
+    let s = crate::i18n::strings(crate::i18n::Language::En);
+    let mut keys = [false; 256];
+    assert_eq!(super::model::repeat_keys_line(s, &keys), s.repeat_keys_none);
+    keys[0x57] = true;
+    assert!(super::model::repeat_keys_line(s, &keys).contains("keys: W ("));
+}

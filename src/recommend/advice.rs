@@ -20,6 +20,15 @@ const CHATTER_START_BUCKETS: usize = 5;
 const EMPTY_RUN: usize = 2;
 /// The chatter cluster must end below this bucket (150 ms).
 const SEARCH_END: usize = 30;
+/// A dense bounce spike starts below this bucket (15 ms)…
+const SPIKE_BUCKETS: usize = 3;
+/// …holds at least this many gaps…
+const SPIKE_MIN: u32 = 10;
+/// …and ends where a bucket falls to this fraction of its peak.
+const VALLEY_DIVISOR: u32 = 20;
+/// Gaps under 25 ms rarer than 1 in this many are a stray tail of quick
+/// deliberate taps, not a pattern.
+const STRAY_DIVISOR: u32 = 100;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Advice {
@@ -62,14 +71,32 @@ pub fn recommend(h: &GapHistogram) -> Advice {
             break;
         }
     }
+    let mut floor = 0;
     if !separated || last >= SEARCH_END {
-        return Advice::Overlap;
+        // No empty stretch. Keys tapped quickly on purpose (arrows, Space)
+        // fill every bucket, so look at the shape instead.
+        let Some(end) = spike_end(h) else {
+            let fast: u32 = h[..CHATTER_START_BUCKETS]
+                .iter()
+                .fold(0, |a, &n| a.saturating_add(n));
+            return if fast < total / STRAY_DIVISOR {
+                Advice::NoChatter
+            } else {
+                Advice::Overlap
+            };
+        };
+        last = end;
+        // The valley holds stray gaps: real presses start above its floor.
+        floor = h[..SPIKE_BUCKETS]
+            .iter()
+            .max()
+            .map_or(0, |&n| n / VALLEY_DIVISOR);
     }
     let normal_from_ms = h
         .iter()
         .enumerate()
         .skip(last + 1)
-        .find(|&(_, &n)| n > 0)
+        .find(|&(_, &n)| n > floor)
         .map(|(i, _)| i as u64 * GAP_BUCKET_MS);
     let chatter_below_ms = (last as u64 + 1) * GAP_BUCKET_MS;
     Advice::Suggest {
@@ -77,6 +104,23 @@ pub fn recommend(h: &GapHistogram) -> Advice {
         chatter_below_ms,
         normal_from_ms,
     }
+}
+
+/// Last bucket of a bounce spike near 0 ms that a deep valley separates
+/// from the rest, if there is one.
+fn spike_end(h: &GapHistogram) -> Option<usize> {
+    let (peak, &height) = h[..SPIKE_BUCKETS]
+        .iter()
+        .enumerate()
+        .max_by_key(|&(_, &n)| n)?;
+    if height < SPIKE_MIN {
+        return None;
+    }
+    let floor = height / VALLEY_DIVISOR;
+    // Two buckets in a row at the floor: one dip is noise.
+    (peak + 1..CHATTER_START_BUCKETS + 1)
+        .find(|&i| h[i] <= floor && h[i + 1] <= floor)
+        .map(|i| i - 1)
 }
 
 #[cfg(test)]
@@ -165,6 +209,36 @@ mod tests {
     fn chatter_cluster_reaching_past_150_ms_overlaps() {
         let samples: Vec<(u64, u32)> = (0..32).map(|i| (i * 5, 1)).collect();
         assert_eq!(recommend(&hist(&samples)), Advice::Overlap);
+    }
+
+    /// A real Down-arrow histogram: quick taps thin out toward 15 ms with
+    /// no bounce at all. It used to read "check the switch".
+    #[test]
+    fn a_tail_of_quick_taps_is_not_chatter() {
+        let mut h = [0; GAP_BUCKETS];
+        h[3..16].copy_from_slice(&[2, 2, 4, 3, 4, 14, 28, 39, 51, 90, 126, 141, 156]);
+        h[16..30].copy_from_slice(&[131, 106, 86, 63, 41, 23, 27, 14, 12, 6, 13, 5, 8, 4]);
+        h[30..].copy_from_slice(&[8, 3, 5, 6, 5, 3, 7, 5, 3, 1, 1247]);
+        assert_eq!(recommend(&h), Advice::NoChatter);
+    }
+
+    /// A real chattering F key: a spike under 10 ms, a valley, then typing.
+    /// The stray gaps in the valley must not hide the spike.
+    #[test]
+    fn a_spike_before_a_valley_gets_a_suggestion() {
+        let mut h = [0; GAP_BUCKETS];
+        h[..13].copy_from_slice(&[289, 16, 1, 1, 0, 5, 2, 4, 5, 11, 33, 91, 149]);
+        h[13..20].copy_from_slice(&[207, 272, 189, 140, 60, 35, 16]);
+        h[20..].fill(12);
+        h[40] = 10784;
+        assert_eq!(
+            recommend(&h),
+            Advice::Suggest {
+                ms: 15,
+                chatter_below_ms: 10,
+                normal_from_ms: Some(50),
+            }
+        );
     }
 
     #[test]

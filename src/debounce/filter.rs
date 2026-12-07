@@ -1,7 +1,8 @@
 //! Chatter-filter core: the `Debouncer` state and its accept/block decisions.
 use super::types::{
-    Decision, GAP_BUCKETS, GapHistogram, KeyEventKind, LogEvent, MOUSE_THRESHOLD_DEFAULT_MS,
-    MeasureFrom, SLOTS, VK_PACKET, VK_PROCESSKEY, WHEEL_VK, WheelAxis, modifier_bit, slot_of,
+    Decision, GAP_BUCKETS, GapHistogram, KeyEventKind, KeySet, LogEvent,
+    MOUSE_THRESHOLD_DEFAULT_MS, MeasureFrom, REPEAT_TAP_CAP_MS, SLOTS, VK_PACKET, VK_PROCESSKEY,
+    WHEEL_VK, WheelAxis, default_repeat_keys, modifier_bit, slot_of,
 };
 use std::{collections::VecDeque, time::Duration};
 
@@ -14,6 +15,9 @@ pub struct Debouncer {
     pub(crate) global_threshold: Duration,
     /// Used for mouse buttons without a per-key override.
     pub(crate) mouse_threshold: Duration,
+    /// Cap of the global window for `repeat_keys` (`None` = switched off).
+    pub(crate) repeat_cap: Option<Duration>,
+    pub(crate) repeat_keys: KeySet,
     /// Zero means the key is never filtered.
     pub(crate) per_key: [Option<Duration>; 256],
     pub(crate) measure_from: MeasureFrom,
@@ -77,6 +81,8 @@ impl Debouncer {
         Self {
             global_threshold: Duration::from_millis(threshold_ms.clamp(1, 1000)),
             mouse_threshold: Duration::from_millis(MOUSE_THRESHOLD_DEFAULT_MS),
+            repeat_cap: Some(Duration::from_millis(REPEAT_TAP_CAP_MS)),
+            repeat_keys: default_repeat_keys(),
             per_key: [None; 256],
             measure_from: MeasureFrom::Release,
             min_chatter: Duration::ZERO,

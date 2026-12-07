@@ -123,6 +123,14 @@ pub(crate) const ID_MOUSE_MS_EDIT: i32 = 713;
 pub(crate) const ID_MOUSE_MS_UNIT: i32 = 714;
 pub(crate) const ID_BTN_MOUSE_MS_SET: i32 = 715;
 pub(crate) const ID_BTN_KEY_APPLY_ALL: i32 = 716;
+// Keys & mouse: repeat-tap card.
+pub(crate) const ID_TOGGLE_REPEAT: i32 = 721;
+pub(crate) const ID_REPEAT_LABEL: i32 = 722;
+pub(crate) const ID_REPEAT_EDIT: i32 = 723;
+pub(crate) const ID_REPEAT_UNIT: i32 = 724;
+pub(crate) const ID_BTN_REPEAT_SET: i32 = 725;
+pub(crate) const ID_BTN_REPEAT_KEY: i32 = 726;
+pub(crate) const ID_REPEAT_KEYS: i32 = 727;
 // Settings: automatic update check.
 pub(crate) const ID_TOGGLE_AUTO_UPDATE: i32 = 718;
 

@@ -105,6 +105,7 @@ pub(crate) unsafe fn on_save(hwnd: HWND) {
         new_settings.filter_mouse = get_toggle(ID_TOGGLE_MOUSE);
         new_settings.filter_wheel = get_toggle(ID_TOGGLE_WHEEL);
         new_settings.release_defer_ms = release_defer;
+        new_settings.repeat_cap = get_toggle(ID_TOGGLE_REPEAT);
         new_settings.auto_disable_apps = auto_apps.clone();
         new_settings.app_profiles = get_text(hwnd, ID_EDIT_APP_PROFILES);
         new_settings.auto_disable_fullscreen = auto_fullscreen;
@@ -120,6 +121,7 @@ pub(crate) unsafe fn on_save(hwnd: HWND) {
             }
             g.debouncer
                 .set_mouse_threshold_ms(new_settings.mouse_threshold_ms);
+            new_settings.apply_repeat_tap(&mut g.debouncer);
             if baseline_changed(g.debouncer.measure_from(), measure) {
                 // Gaps from the old baseline would skew every suggestion.
                 g.debouncer.clear_gap_histograms();
@@ -156,6 +158,12 @@ pub(crate) unsafe fn on_save(hwnd: HWND) {
             ID_MOUSE_MS_EDIT,
             &new_settings.mouse_threshold_ms.to_string(),
         );
+        set_field(
+            hwnd,
+            ID_REPEAT_EDIT,
+            &new_settings.repeat_cap_ms.to_string(),
+        );
+        super::super::keys_page::show_repeat_keys(hwnd, &new_settings.repeat_keys);
         super::super::foreground::configure(
             &auto_apps,
             &new_settings.app_profiles,

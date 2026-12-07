@@ -94,6 +94,31 @@ pub fn is_unfiltered_modifier(vk: usize) -> bool {
     matches!(vk, 0x10 | 0x11 | 0xA0..=0xA3)
 }
 
+/// Default cap of the repeat-tap keys' window (`iRepeatTapThreshold`):
+/// bounces cluster below it, deliberate taps do not.
+pub const REPEAT_TAP_CAP_MS: u64 = 25;
+
+/// Default repeat-tap keys (`sRepeatTapKeys`), tapped in quick succession
+/// on purpose: Backspace, Space, Page Up/Down, the arrows, Delete.
+pub const REPEAT_TAP_DEFAULT_KEYS: [u8; 9] = [0x08, 0x20, 0x21, 0x22, 0x25, 0x26, 0x27, 0x28, 0x2E];
+
+/// One flag per virtual-key code.
+pub type KeySet = [bool; 256];
+
+pub fn default_repeat_keys() -> KeySet {
+    let mut set = [false; 256];
+    for vk in REPEAT_TAP_DEFAULT_KEYS {
+        set[vk as usize] = true;
+    }
+    set
+}
+
+/// Whether the repeat-tap cap can apply to `vk`: mouse buttons, the wheel
+/// and Shift/Ctrl have windows of their own.
+pub fn can_be_repeat_key(vk: usize) -> bool {
+    vk != WHEEL_VK && !is_mouse_button(vk) && !is_unfiltered_modifier(vk)
+}
+
 /// Bit of a modifier key in [`Debouncer`]'s held-modifier mask (left and
 /// right Shift, Ctrl, Alt, Win); 0 for every other key.
 pub(crate) fn modifier_bit(vk: usize) -> u8 {

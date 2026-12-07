@@ -11,7 +11,9 @@ use super::super::model::Settings;
 use super::guard::read_settings;
 use super::parse::parse;
 use super::paths::{backup_path, config_path};
-use super::serialize::{alert_lines, day_lines, histogram_lines, measure_from_value, one_line};
+use super::serialize::{
+    alert_lines, day_lines, histogram_lines, key_set_value, measure_from_value, one_line,
+};
 
 pub fn load() -> Settings {
     try_load().unwrap_or_default()
@@ -79,6 +81,12 @@ pub fn save(s: &Settings) -> bool {
         s.total_presses,
         s.blocked_presses,
     );
+    text.push_str(&format!(
+        "bRepeatTapCap={}\niRepeatTapThreshold={}\nsRepeatTapKeys={}\n",
+        if s.repeat_cap { 1 } else { 0 },
+        s.repeat_cap_ms,
+        key_set_value(&s.repeat_keys),
+    ));
     for (vk, ms) in s.per_key_ms.iter().enumerate() {
         if let Some(ms) = ms {
             text.push_str(&format!("key.{vk:02X}={ms}\n"));

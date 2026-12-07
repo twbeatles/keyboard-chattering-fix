@@ -299,6 +299,14 @@ fn save_load_round_trip_preserves_everything() {
             language: LanguagePref::Fixed(Language::En),
             per_key_ms,
             mouse_threshold_ms: 45,
+            repeat_cap: false,
+            repeat_cap_ms: 18,
+            repeat_keys: {
+                let mut k = [false; 256];
+                k[0x57] = true;
+                k[0x20] = true;
+                k
+            },
             measure_from: MeasureFrom::Press,
             min_chatter_ms: 9,
             exclude_injected: false,
@@ -385,6 +393,9 @@ fn save_load_round_trip_preserves_everything() {
         assert_eq!(back.mouse_threshold_ms, 45);
         assert_eq!(back.gap_hist[0x20][2], 9);
         assert_eq!(back.release_defer_ms, 30);
+        assert!(!back.repeat_cap);
+        assert_eq!(back.repeat_cap_ms, 18);
+        assert_eq!(back.repeat_keys, s.repeat_keys);
         assert_eq!(back.auto_disable_apps, "game.exe; other");
         assert_eq!(back.app_profiles, "game.exe=80; editor.exe=25");
         assert!(back.auto_disable_fullscreen);
