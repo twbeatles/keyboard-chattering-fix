@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
 PackageIdentifier: twbeatles.KeyboardChatteringFix
-PackageVersion: 0.3.8
+PackageVersion: 0.3.9
 InstallerType: zip
 NestedInstallerType: portable
 NestedInstallerFiles:
@@ -9,7 +9,7 @@ NestedInstallerFiles:
 ReleaseDate: 2026-12-07
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/twbeatles/keyboard-chattering-fix/releases/download/v0.3.8/KeyboardChatteringFix.zip
-    InstallerSha256: 9DFB8E5B96570D185FD0A3D826540DA39995CA02334F487BA74CBE9BE15AD520
+    InstallerUrl: https://github.com/twbeatles/keyboard-chattering-fix/releases/download/v0.3.9/KeyboardChatteringFix.zip
+    InstallerSha256: B8A7D03A6199EC21AA21FE5A2EA776969D0388B75031470069D93C7128414414
 ManifestType: installer
 ManifestVersion: 1.6.0
