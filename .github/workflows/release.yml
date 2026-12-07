@@ -108,13 +108,20 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "release create failed" }
           }
 
-          # Every local file must be attached with the same size.
-          $release = Get-ReleaseByTag
-          foreach ($f in $files) {
-            $name = Split-Path $f -Leaf
-            $asset = $release.assets | Where-Object { $_.name -eq $name }
-            if (-not $asset) { throw "asset $name is missing from release $tag" }
-            if ($asset.size -ne (Get-Item $f).Length) { throw "asset $name size $($asset.size) != local $((Get-Item $f).Length)" }
+          # Every local file must be attached with the same size. The release
+          # list can lag behind the upload by a few seconds (v0.3.7 failed
+          # here with all assets uploaded), so retry before giving up.
+          foreach ($attempt in 1..6) {
+            $release = Get-ReleaseByTag
+            $problems = foreach ($f in $files) {
+              $name = Split-Path $f -Leaf
+              $asset = $release.assets | Where-Object { $_.name -eq $name }
+              if (-not $asset) { "asset $name is missing" }
+              elseif ($asset.size -ne (Get-Item $f).Length) { "asset $name size $($asset.size) != local $((Get-Item $f).Length)" }
+            }
+            if (-not $problems) { break }
+            if ($attempt -eq 6) { throw "release ${tag}: $($problems -join '; ')" }
+            Start-Sleep -Seconds 10
           }
           if ($release.draft) {
             gh api -X PATCH "repos/$repo/releases/$($release.id)" -F draft=false -f make_latest=true | Out-Null
