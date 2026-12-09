@@ -31,6 +31,11 @@ pipeline. Single binary + `kcfix-updater` helper (Cargo workspace). Reply in Kor
    `refresh_theme()` (startup + `WM_SETTINGCHANGE`).
 4. Keep render/diff logic HWND-free and covered by `stats.rs` unit tests.
 
+## Fast typing
+
+- With release-based filtering, A–Z repeats can pass 25 ms after release if the presses are at least one block window apart. Per-key and per-app thresholds take precedence.
+- For a letter repeat during the release delay, the filter can flush the pending release before a new press when the repeat meets that rule or a modifier has changed since release. A blocked press does not create a new release delay.
+
 ## Verify before finishing
 
 ```powershell
@@ -44,7 +49,7 @@ cargo check --workspace --all-targets
 
 ## Conventions that tests enforce
 
-- `config::VERSION` == `Cargo.toml` version == `v{VERSION}` tag (`version_sync.rs`).
+- `config::VERSION` == `Cargo.toml` workspace version == `v{VERSION}` tag (`version_sync.rs`).
 - No `KCFIX_DBG_*`/ad-hoc log code in commits; no GUI-opening tests
   (they freeze the runner — only `--version`/`-V` smoke tests).
 - Re-export only what is used; every visible string needs every shipped language (registry in `src/i18n/language.rs`; `sLanguage=auto` follows Windows: Korean on a Korean system, Japanese on a Japanese one, else English; `--check-language`, `KCFIX_LOCALE` for diagnostics).

@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+## [0.3.10] - 2026-12-09
+
+### 수정
+
+- **한글 이어치기에서 자음이 빠지는 문제**를 줄였습니다. 두벌식에서 `볼래`의 `ㄹ`처럼 같은 글자 키를 연달아 누를 때, 두 누름 사이가 전역 차단 기준 이상이면 키를 뗀 뒤 25ms부터 다음 타건을 통과시킵니다. 키를 뗀 시점을 기준으로 필터링할 때 적용되며 키별·앱별 기준이 우선합니다.
+- **떼기 확인을 켠 상태에서도 정상 연타를 전달**합니다. 빠른 글자 연타나 Shift 전환 후 같은 글자 키를 누르면, 보류했던 앞 타건의 키 해제를 먼저 보냅니다. 차단된 누름의 해제가 뒤따르는 타건을 지연시키던 문제도 수정했습니다.
+
 ## [0.3.9] - 2026-12-07
 
 ### 수정
@@ -168,6 +175,7 @@
 ### 추가
 - 모듈 분할, 탭 UI와 설정 연결, Ed25519 서명 업데이트 파이프라인.
 
+[0.3.10]: https://github.com/twbeatles/keyboard-chattering-fix/compare/v0.3.9...v0.3.10
 [0.3.1]: https://github.com/twbeatles/keyboard-chattering-fix/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/twbeatles/keyboard-chattering-fix/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/twbeatles/keyboard-chattering-fix/compare/v0.2.1...v0.2.2

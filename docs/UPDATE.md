@@ -44,7 +44,7 @@
 ## 릴리즈 절차
 
 1. 두 곳의 버전을 함께 올립니다 (반드시 `major.minor.patch` 3 숫자):
-   - `Cargo.toml`의 `[package] version`
+   - `Cargo.toml`의 `[workspace.package] version` (앱과 헬퍼가 공통으로 사용)
    - `src/config.rs`의 `pub const VERSION`
    - `cargo test --workspace`의 `version_sync` 테스트가 불일치를 차단합니다.
 2. 커밋 후 태그를 찍고 푸시합니다:

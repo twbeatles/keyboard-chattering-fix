@@ -50,10 +50,8 @@ pub fn slot_of(vk: usize, extended: bool) -> usize {
     (vk & 0xFF) | (usize::from(extended) << 8)
 }
 
-/// Default block window of keys (`iThreshold`). Bounces measured from
-/// the release cluster under about 25 ms, while a fast real re-press of
-/// the same key — `안녕` (S S), `빨리` (F F), `ㅋㅋ`, `ll` — starts around
-/// 35 ms, so a wider default swallowed such letters.
+/// Default block window of keys (`iThreshold`). The release-based filter
+/// can pass a letter sooner if its press-to-press gap reaches this window.
 pub const THRESHOLD_DEFAULT_MS: u64 = 35;
 
 /// Default block window of mouse buttons (`iMouseThreshold`): below the
@@ -147,8 +145,7 @@ pub enum Decision {
     /// [`Debouncer::due_releases`], or cancelled when the key bounces back
     /// down in time (release delay, `iReleaseDeferMs`).
     Defer,
-    /// A held-back release is overdue (its timer fired late): drop this
-    /// event, send the release first, then send this press again when
-    /// `then_pass`.
+    /// Drop this event and send the held-back release. Send this press
+    /// after the release when `then_pass` is true.
     Flush { then_pass: bool },
 }

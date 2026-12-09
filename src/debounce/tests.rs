@@ -85,6 +85,39 @@ fn keys_are_independent() {
     assert_eq!(d.blocked_presses, 0);
 }
 
+#[test]
+fn dubeolsik_final_and_initial_accept_two_quick_taps() {
+    // 볼래 is Q H F F O. The F strokes are 65 ms apart, with only
+    // 25 ms between releasing the first F and pressing the second.
+    let mut d = Debouncer::new(THRESHOLD_DEFAULT_MS);
+    for (vk, down, up) in [(b'Q', 0, 40), (b'H', 50, 100), (b'F', 110, 150)] {
+        assert!(d.decide(usize::from(vk), KeyEventKind::Down, ms(down)));
+        assert!(d.decide(usize::from(vk), KeyEventKind::Up, ms(up)));
+    }
+    assert!(d.decide(0x46, KeyEventKind::Down, ms(175)));
+    assert!(d.decide(0x46, KeyEventKind::Up, ms(210)));
+    assert!(d.decide(0x4F, KeyEventKind::Down, ms(215)));
+    assert_eq!((d.per_key_presses[0x46], d.per_key_blocked[0x46]), (2, 0));
+}
+
+#[test]
+fn quick_letter_repeat_keeps_short_bounces_and_explicit_thresholds() {
+    const F: usize = 0x46;
+    for (key_threshold, app_threshold, first_up, second_down) in [
+        (None, None, 40, 64),     // Release gap is still chatter-sized.
+        (None, None, 9, 34),      // Press gap is still below the threshold.
+        (Some(35), None, 40, 65), // Explicit key threshold.
+        (None, Some(35), 40, 65), // Explicit app threshold.
+    ] {
+        let mut d = Debouncer::new(THRESHOLD_DEFAULT_MS);
+        d.set_key_threshold(b'F', key_threshold);
+        d.set_app_threshold(app_threshold);
+        assert!(d.decide(F, KeyEventKind::Down, ms(0)));
+        assert!(d.decide(F, KeyEventKind::Up, ms(first_up)));
+        assert!(!d.decide(F, KeyEventKind::Down, ms(second_down)));
+    }
+}
+
 /// Korean double consonants across syllables (`썼`: Shift+T, J,
 /// Shift+T): the left Shift goes down again 20 ms after it went up.
 /// Blocking it turned the next `ㅆ` into `ㅅ`.
@@ -142,6 +175,19 @@ fn a_modifier_released_before_the_key_does_not_let_its_bounce_through() {
     assert!(d.decide(T, KeyEventKind::Up, ms(60)));
     assert!(!d.decide(T, KeyEventKind::Down, ms(65)));
     assert_eq!(d.per_key_blocked[T], 1);
+}
+
+#[test]
+fn quick_letter_repeat_can_follow_a_shift_released_before_the_letter() {
+    const LSHIFT: usize = 0xA0;
+    const T: usize = 0x54;
+    let mut d = Debouncer::new(THRESHOLD_DEFAULT_MS);
+    assert!(d.decide(LSHIFT, KeyEventKind::Down, ms(0)));
+    assert!(d.decide(T, KeyEventKind::Down, ms(10)));
+    assert!(d.decide(LSHIFT, KeyEventKind::Up, ms(40)));
+    assert!(d.decide(T, KeyEventKind::Up, ms(60)));
+    assert!(d.decide(T, KeyEventKind::Down, ms(85)));
+    assert_eq!((d.per_key_presses[T], d.per_key_blocked[T]), (2, 0));
 }
 
 /// `쌌`: Shift+T, Shift up, K, Shift down again, T. The modifier state
@@ -473,10 +519,11 @@ fn release_defer_hides_a_bounce_while_held() {
     assert_eq!(d.due_releases(ms(520), false, &mut out), 0);
     assert_eq!(d.due_releases(ms(530), false, &mut out), 1);
     assert_eq!(out[0], 0x57);
-    // Measured from the real release time: 540 is 40 ms after 500.
+    // The letter can repeat after 40 ms from the real release. Using the
+    // timer's time (530) instead would make the gap only 10 ms.
     assert_eq!(
         d.decide_event(0x57, false, KeyEventKind::Down, ms(540)),
-        Decision::Block
+        Decision::Pass
     );
 }
 
@@ -502,9 +549,53 @@ fn release_defer_flushes_a_late_release_before_the_next_press() {
     );
     // Late again, and this press is chatter after the real release.
     assert_eq!(
-        d.decide_event(0x41, false, KeyEventKind::Down, ms(430)),
+        d.decide_event(0x41, false, KeyEventKind::Down, ms(424)),
         Decision::Flush { then_pass: false }
     );
+}
+
+#[test]
+fn release_defer_flushes_before_an_intentional_letter_repeat() {
+    const LSHIFT: usize = 0xA0;
+    const T: usize = 0x54;
+    for (shifted, repeat_at) in [(false, 75), (true, 60)] {
+        let mut d = defer(40);
+        if shifted {
+            assert!(d.decide(LSHIFT, KeyEventKind::Down, ms(0)));
+        }
+        assert!(d.decide(T, KeyEventKind::Down, ms(10)));
+        assert_eq!(
+            d.decide_event(T, false, KeyEventKind::Up, ms(50)),
+            Decision::Defer
+        );
+        if shifted {
+            assert!(d.decide(LSHIFT, KeyEventKind::Up, ms(55)));
+        }
+        assert_eq!(
+            d.decide_event(T, false, KeyEventKind::Down, ms(repeat_at)),
+            Decision::Flush { then_pass: true }
+        );
+        assert!(!d.has_pending_releases());
+        assert_eq!((d.per_key_presses[T], d.per_key_blocked[T]), (2, 0));
+    }
+}
+
+#[test]
+fn release_of_a_blocked_press_does_not_delay_the_next_letter() {
+    const F: usize = 0x46;
+    let mut d = defer(30);
+    assert!(d.decide(F, KeyEventKind::Down, ms(0)));
+    assert_eq!(
+        d.decide_event(F, false, KeyEventKind::Up, ms(5)),
+        Decision::Defer
+    );
+    let mut out = [0; SLOTS];
+    assert_eq!(d.due_releases(ms(35), false, &mut out), 1);
+    assert!(!d.decide(F, KeyEventKind::Down, ms(36)));
+    assert!(d.decide(F, KeyEventKind::Up, ms(45)));
+    assert!(!d.has_pending_releases());
+    assert!(d.decide(F, KeyEventKind::Down, ms(71)));
+    assert_eq!((d.per_key_presses[F], d.per_key_blocked[F]), (3, 1));
 }
 
 #[test]
@@ -743,9 +834,9 @@ fn mouse_buttons_use_their_own_window_unless_overridden() {
     assert!(d.decide(0x01, KeyEventKind::Down, ms(105)));
     assert!(d.decide(0x01, KeyEventKind::Up, ms(160)));
     assert!(!d.decide(0x01, KeyEventKind::Down, ms(180)));
-    assert!(d.decide(0x41, KeyEventKind::Down, ms(200)));
-    assert!(d.decide(0x41, KeyEventKind::Up, ms(260)));
-    assert!(!d.decide(0x41, KeyEventKind::Down, ms(305)));
+    assert!(d.decide(0x31, KeyEventKind::Down, ms(200)));
+    assert!(d.decide(0x31, KeyEventKind::Up, ms(260)));
+    assert!(!d.decide(0x31, KeyEventKind::Down, ms(305)));
     // A per-button override wins over the mouse window.
     d.set_key_threshold(0x02, Some(0));
     assert_eq!(d.key_threshold_ms(0x02), (0, true));

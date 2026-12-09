@@ -6,6 +6,21 @@ use super::types::{
 };
 use std::{collections::VecDeque, time::Duration};
 
+// Use the same short gap as the default repeat-tap keys, and also require
+// enough time between presses before treating a letter as a fresh stroke.
+const LETTER_REPEAT_GAP: Duration = Duration::from_millis(REPEAT_TAP_CAP_MS);
+
+fn is_letter(vk: usize) -> bool {
+    (usize::from(b'A')..=usize::from(b'Z')).contains(&vk)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum KeyState {
+    Up,
+    PassedDown,
+    BlockedDown,
+}
+
 /// Time-based chatter filter.
 ///
 /// A `Down` is blocked when the same key fires again inside its threshold.
@@ -30,7 +45,7 @@ pub struct Debouncer {
     pub(crate) app_threshold: Option<Duration>,
     pub(crate) last_release: [Option<Duration>; SLOTS],
     pub(crate) last_press: [Option<Duration>; SLOTS],
-    pub(crate) held: [bool; SLOTS],
+    key_state: [KeyState; SLOTS],
     /// Last passed vertical wheel tick: direction (+1 / -1) and time.
     pub(crate) last_wheel_v: Option<(i8, Duration)>,
     /// Last passed horizontal wheel tick, tracked independently.
@@ -90,7 +105,7 @@ impl Debouncer {
             app_threshold: None,
             last_release: [None; SLOTS],
             last_press: [None; SLOTS],
-            held: [false; SLOTS],
+            key_state: [KeyState::Up; SLOTS],
             last_wheel_v: None,
             last_wheel_h: None,
             day_presses: [0; 256],
@@ -228,23 +243,33 @@ impl Debouncer {
                     return Decision::Block;
                 }
                 self.release_epoch[slot] = self.mod_epoch;
-                // Keys that are never filtered are not held back either: a
-                // late Shift release would shift the next key (`깨` -> `꺠`).
+                // Only hold back a release paired with a forwarded press.
+                // Unfiltered Shift also needs to reach apps immediately
+                // so it doesn't change the next letter (`깨` -> `꺠`).
                 if !self.release_defer.is_zero()
-                    && self.held[slot]
+                    && self.key_state[slot] == KeyState::PassedDown
                     && !self.effective_threshold(vk).is_zero()
                 {
                     self.pending_up[slot] = Some(now);
                     return Decision::Defer;
                 }
-                self.held[slot] = false;
+                self.key_state[slot] = KeyState::Up;
                 self.last_release[slot] = Some(now);
                 Decision::Pass
             }
             KeyEventKind::Down => {
                 if let Some(released) = self.pending_up[slot].take() {
                     let gap = now.saturating_sub(released);
-                    if gap < self.release_defer {
+                    if gap < self.release_defer
+                        && !(is_letter(vk) && self.release_epoch[slot] != epoch)
+                        && !self.is_quick_letter_repeat(
+                            slot,
+                            vk,
+                            gap,
+                            self.effective_threshold(vk),
+                            now,
+                        )
+                    {
                         // The contact bounced while the key is held: the
                         // release was never shown, so the key simply stays
                         // down for applications.
@@ -255,9 +280,9 @@ impl Debouncer {
                         self.note_block(vk, now, gap);
                         return Decision::Block;
                     }
-                    // The timer was late: release first, then judge the
-                    // press as usual.
-                    self.held[slot] = false;
+                    // The delay expired or typing indicates a new stroke.
+                    // Send the pending release before the new press.
+                    self.key_state[slot] = KeyState::Up;
                     self.last_release[slot] = Some(released);
                     let then_pass = self.judge_down(slot, vk, epoch, now);
                     return Decision::Flush { then_pass };
@@ -279,7 +304,8 @@ impl Debouncer {
         let mods_changed = self.release_epoch[slot] != epoch;
 
         // No release in between: genuine auto-repeat, never chatter.
-        if self.held[slot] {
+        if self.key_state[slot] != KeyState::Up {
+            self.key_state[slot] = KeyState::PassedDown;
             self.last_press[slot] = Some(now);
             self.log_passed(vk, now, None);
             return true;
@@ -295,7 +321,7 @@ impl Debouncer {
             self.record_gap(vk, gap);
             if gap < self.min_chatter {
                 // Bugged input (e.g. 0 ms duplicate): not chatter.
-                self.held[slot] = true;
+                self.key_state[slot] = KeyState::PassedDown;
                 self.last_press[slot] = Some(now);
                 self.log_passed(vk, now, Some(gap));
                 return true;
@@ -306,21 +332,44 @@ impl Debouncer {
             // bouncing contact cannot do. Counted from the release, not the
             // press: Shift is often let go before the letter (Shift+T, Shift
             // up, T up), and a bounce after that must still be blocked.
-            if gap < self.effective_threshold(vk) && !mods_changed {
+            let threshold = self.effective_threshold(vk);
+            if gap < threshold
+                && !mods_changed
+                && !self.is_quick_letter_repeat(slot, vk, gap, threshold, now)
+            {
                 // The switch is physically down again: a further Down
                 // before the next Up is the keyboard's auto-repeat of a
                 // held key (a bounce mid-hold), not another chatter, and
                 // must not be blocked.
-                self.held[slot] = true;
+                self.key_state[slot] = KeyState::BlockedDown;
                 self.note_block(vk, now, gap);
                 return false;
             }
         }
 
-        self.held[slot] = true;
+        self.key_state[slot] = KeyState::PassedDown;
         self.last_press[slot] = Some(now);
         self.log_passed(vk, now, None);
         true
+    }
+
+    fn is_quick_letter_repeat(
+        &self,
+        slot: usize,
+        vk: usize,
+        release_gap: Duration,
+        threshold: Duration,
+        now: Duration,
+    ) -> bool {
+        // Dubeolsik uses letter keys for jamo. A final consonant followed by
+        // the same initial (볼래: F F) can have a short release gap even when
+        // the presses are well spaced. A-Z also covers Latin double letters.
+        is_letter(vk)
+            && self.measure_from == MeasureFrom::Release
+            && self.per_key[vk].is_none()
+            && self.app_threshold.is_none()
+            && release_gap >= LETTER_REPEAT_GAP
+            && self.last_press[slot].is_some_and(|press| now.saturating_sub(press) >= threshold)
     }
 
     /// Whether any release is being held back.
@@ -344,7 +393,7 @@ impl Debouncer {
             };
             if flush_all || now.saturating_sub(released) >= self.release_defer {
                 self.pending_up[slot] = None;
-                self.held[slot] = false;
+                self.key_state[slot] = KeyState::Up;
                 self.last_release[slot] = Some(released);
                 out[n] = slot as u16;
                 n += 1;

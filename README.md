@@ -46,9 +46,11 @@ Just launch it and leave it in the system tray: it blocks accidental bounces in 
 
 #### 1. Smart Real-Time Filtering
 - **Blocks bounces, keeps real typing**: Only ignores rapid unintended re-presses within your block window (default **35 ms** from key release). Normal fast typing, held-key auto-repeat, and software input (IMEs, AutoHotkey, remote desktop) pass through cleanly. Space, the arrows, Backspace, Delete and Page Up/Down are tapped in quick succession on purpose, so the global threshold is capped at **25 ms** for them (a per-key value overrides this). The **Keys/Mouse** tab switches this off, changes the cap, and adds or removes keys.
+  With release-based filtering, an A–Z key can also repeat after **25 ms** if the time between presses reaches the block window. This helps with Hangul words such as `볼래` (F F on Dubeolsik) and Latin double letters. Per-key and per-app thresholds take precedence.
 - **Optional mouse button filtering**: Stops single clicks on left, right, middle, or side mouse buttons from firing twice, using a separate default window (**30 ms**) so intentional double-clicks keep working.
 - **Optional wheel reversal filtering**: Stops a worn wheel encoder from briefly scrolling the other way (blocks an opposite-direction tick within **80 ms**; same-direction scrolling always passes, `key.0A` tunes the window).
 - **Hold stabilization (`Release delay`)**: Optionally holds back a key or button release for a short window (e.g. 20–40 ms) so a brief mid-hold contact flicker doesn't drop a mouse drag or interrupt movement in games.
+  When the letter filter recognizes a new stroke during this window, it sends the held release before the new press so both strokes reach the app.
 - **Physical-key awareness**: Main `Enter`/arrows and numpad `Enter`/arrows are tracked independently so switching between them never triggers false blocks.
 
 #### 2. Per-Key Tuning & Automatic Suggestions (**Keys/Mouse** tab)
@@ -216,9 +218,11 @@ The compiled binary is created at `target/release/keyboard-chattering-fix.exe`.
 
 #### 1. 똑똑한 실시간 채터링 차단
 - **튀는 입력만 정밀 차단**: 키를 뗀 직후 아주 짧은 시간(기본 **35 ms**) 안에 다시 들어오는 오입력만 막아 줍니다. 평소 타자, 키를 꾹 누르는 연속 입력(오토리핏), 한글 쌍자음 입력(`ㅆ`, `뺐`, `있습니다` 등), 원격 데스크톱 및 매크로 프로그램 입력은 자연스럽게 통과합니다. 스페이스·방향키·Backspace·Delete·Page Up/Down은 일부러 빠르게 연타하는 키라서 전역 기준을 최대 **25 ms**까지만 적용합니다(키별 기준을 정하면 그 값이 우선). [키·마우스] 탭에서 이 기능을 끄거나, 상한을 바꾸거나, 키를 넣고 뺄 수 있습니다.
+  키를 뗀 시점 기준으로 필터링할 때 A–Z 키는 두 누름 사이가 차단 기준 이상이면, 키를 뗀 뒤 **25 ms**부터 연타를 통과시킵니다. `볼래`처럼 두벌식에서 같은 자음이 이어지는 입력에 적용됩니다. 키별·앱별 기준을 지정한 경우 그 값이 우선합니다.
 - **마우스 버튼 채터링 방지 (선택)**: 왼쪽·오른쪽·가운데·측면 버튼의 원치 않는 더블클릭도 막아 줍니다. 의도적인 빠른 더블클릭이 씹히지 않도록 마우스에는 별도 기준(기본 **30 ms**)을 적용합니다.
 - **마우스 휠 튐 방지 (선택)**: 마모된 휠이 반대 방향으로 잠깐 튀는 스크롤을 막아 줍니다(반대 방향 틱이 **80 ms** 안에 오면 차단, 같은 방향 스크롤은 항상 통과, `key.0A`로 조절).
 - **눌림 유지 보정 (`떼기 확인 시간`)**: 키나 버튼을 누르고 있는 도중 접점이 미세하게 떨어졌다 붙는 현상을 보완해(예: 20~40 ms 설정), 게임 중 이동 끊김이나 마우스 드래그 풀림을 줄여 줍니다.
+  보류 중에 같은 글자 키가 새 타건으로 판정되면, 앞의 키 해제를 먼저 보내 두 타건을 모두 전달합니다.
 - **물리 키 구분**: 일반 `Enter`·방향키와 숫자패드 `Enter`·방향키를 서로 다른 키로 구분해 오작동을 막습니다.
 
 #### 2. 키별 맞춤 설정 & 자동 기준 추천 (**키·마우스** 탭)
