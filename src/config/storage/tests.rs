@@ -16,7 +16,7 @@ use super::io::{load, load_from, save, try_load};
 use super::parse::{CLEANING_TIMEOUT_MAX_MIN, parse};
 use crate::i18n::Language;
 
-static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub(crate) static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 static DIR_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Run `f` with APPDATA pointed at a fresh temp dir. Process-global env
@@ -492,11 +492,10 @@ fn torn_main_file_falls_back_to_backup() {
     });
 }
 
-#[test]
-fn save_reports_failure_when_appdata_is_unusable() {
-    // APPDATA pointing at a regular file: every directory creation and
-    // write lands on an unusable path, so save must report false
-    // instead of pretending success (ISSUE-004).
+/// Run `f` with APPDATA pointed at a regular file: every directory
+/// creation and write lands on an unusable path. Process-global env
+/// mutation is serialized with the other APPDATA tests.
+pub(crate) fn with_blocked_appdata<T>(f: impl FnOnce() -> T) -> T {
     let _lock = ENV_LOCK.lock().unwrap();
     let previous = std::env::var_os("APPDATA");
     let seq = DIR_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -505,12 +504,23 @@ fn save_reports_failure_when_appdata_is_unusable() {
     unsafe {
         std::env::set_var("APPDATA", &blocker);
     }
-    assert!(!save(&Settings::default()));
+    let out = f();
     match previous {
         Some(v) => unsafe { std::env::set_var("APPDATA", v) },
         None => unsafe { std::env::remove_var("APPDATA") },
     }
     let _ = std::fs::remove_file(&blocker);
+    out
+}
+
+#[test]
+fn save_reports_failure_when_appdata_is_unusable() {
+    // APPDATA pointing at a regular file: every directory creation and
+    // write lands on an unusable path, so save must report false
+    // instead of pretending success (ISSUE-004).
+    with_blocked_appdata(|| {
+        assert!(!save(&Settings::default()));
+    });
 }
 
 #[test]

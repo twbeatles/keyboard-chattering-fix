@@ -89,6 +89,7 @@ pub(crate) fn csv_snapshot() -> Option<String> {
                 blocked: d.per_key_blocked,
                 week_blocked,
                 thresholds,
+                app_threshold: d.app_threshold_ms(),
             }),
         )
     };

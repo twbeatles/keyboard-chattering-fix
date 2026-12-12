@@ -46,9 +46,11 @@ are shared with the real install, so turn both off again afterwards.
 5. **Watchdog and elevated windows.** In the non-elevated copy, keep Task Manager
    in front and type for 30 s. Expected: no "keyboard monitoring stopped" note on
    Home, no restart line in `%TEMP%\kcfix-diag.log`.
-6. **No in-app update while elevated.** In the elevated copy, choose Help > Check
-   for Updates with a newer release published. Expected: the notice to update from a
-   normal start, and no `kcfix-updater_helper_*.exe` in `%TEMP%`.
+6. **In-app update while elevated (v0.3.9+).** In the elevated copy, choose Help > Check
+   for Updates with a newer release published. Expected: the in-app update runs with
+   the helper next to the program (staging beside the app, never `kcfix-updater_helper_*.exe`
+   in `%TEMP%`), and the new version relaunches elevated without another UAC prompt.
+   On v0.3.8 and below it instead refused and asked for a normal (non-elevated) start.
 
 ## Manual checklist: automatic update check and cross-elevation CLI
 
@@ -69,6 +71,28 @@ so no script covers them. Use a test build under a throw-away `APPDATA`.
 4. **CLI across elevations.** With an elevated instance running, run
    `KeyboardChatteringFix.exe --toggle` without elevation. Expected: exit
    code 1 with the "same elevation" hint, and protection unchanged.
+
+## Manual checklist: app profiles, comparison, and rule warnings
+
+These need a visible window and real typing, so no script covers them. Use a
+test build under a throw-away `APPDATA`.
+
+1. **App switch refreshes both summaries without typing.** Set
+   `sAppProfiles=charmap.exe=100`, open the Keys tab, note a key's window,
+   then bring Character Map forward and back. Expected: the Keys and History
+   key-summary rows show the app window with an "(app)" mark while it is in
+   front, and the global window after, with no typing in between.
+2. **Compare keeps or reverts one key.** On the Keys tab pick a key, choose
+   Tools > Start key comparison, Apply a different window, type for a while,
+   then Tools > Finish comparison. Expected: the dialog shows segment deltas
+   (`+N presses`) and rates; Yes keeps the window, No restores the previous
+   one. Repeat, but edit `key.XX` in the file and Save mid-comparison, then
+   finish with No. Expected: a "changed outside" warning and the live value
+   stays.
+3. **Bad app rules warn once.** Enter `game.exe; no-number=fast; dup.exe=30;
+   dup.exe=40` in the app fields and Save. Expected: one dialog naming each
+   problem with its cause. Save again without touching the fields. Expected:
+   no dialog.
 
 Safety: every run uses a throw-away `APPDATA`, the only injected key is F24,
 and a running real instance aborts the run. Do not type during

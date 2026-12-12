@@ -6,11 +6,20 @@
 //! everything else is applied by the Save button, and the status line says
 //! when there are unsaved changes.
 
-use crate::{config::Settings, debounce::MeasureFrom};
+use std::sync::Mutex;
+
+use crate::{
+    app::state::{SHARED, Shared},
+    config::Settings,
+    config::storage::tests::with_blocked_appdata,
+    debounce::{Debouncer, MeasureFrom, SLOTS},
+    ui::state::SAVED,
+};
 
 use super::fields::clamp_u64;
 use super::persist::{
     AUTOSAVE_INTERVAL_TICKS, LiveFingerprint, autosave_due, baseline_changed, save_base,
+    set_key_overrides,
 };
 
 #[test]
@@ -102,6 +111,54 @@ fn autosave_skips_when_nothing_changed() {
     assert!(!autosave_due(AUTOSAVE_INTERVAL_TICKS, same, None));
     // Never persisted yet: the first live state is written.
     assert!(autosave_due(AUTOSAVE_INTERVAL_TICKS, None, same));
+}
+
+/// A failed disk write must not roll back the live filter: `set_key_overrides`
+/// applies to the running filter first and only reports the disk outcome, so
+/// the next successful persist flushes the live state to disk.
+///
+/// Process-global state note: this initializes `SHARED`/`SAVED` once, like
+/// the hook lifecycle tests do for `SHARED`. It uses Scroll Lock (0x91), which
+/// no hook test presses, and a dedicated APPDATA blocker serialized with the
+/// storage tests' env lock; cleanup runs under the blocked APPDATA too, so a
+/// real settings file is never touched.
+#[test]
+fn set_key_override_applies_live_even_when_disk_write_fails() {
+    const VK: u8 = 0x91;
+    SHARED.get_or_init(|| {
+        Mutex::new(Shared {
+            debouncer: Debouncer::new(50),
+            enabled: false,
+            filter_mouse: false,
+            filter_wheel: false,
+            play_sound: false,
+            sound_file: None,
+            exclude_injected: true,
+            suspended: false,
+            pending_scan: [0; SLOTS],
+            inject: Default::default(),
+        })
+    });
+    SAVED.get_or_init(|| Mutex::new(Settings::default()));
+    let live = |vk: u8| {
+        SHARED
+            .get()
+            .map(|g| g.lock().unwrap().debouncer.key_threshold_ms(vk))
+    };
+    let (written_set, live_set, written_clear, live_clear) = with_blocked_appdata(|| {
+        let written_set = set_key_overrides(&[(VK, Some(80))]);
+        let live_set = live(VK);
+        let written_clear = set_key_overrides(&[(VK, None)]);
+        let live_clear = live(VK);
+        (written_set, live_set, written_clear, live_clear)
+    });
+    assert!(!written_set, "blocked disk must report failure");
+    assert_eq!(live_set, Some((80, true)));
+    assert!(!written_clear, "blocked disk must report failure");
+    assert!(
+        live_clear.is_some_and(|(_, custom)| !custom),
+        "clearing must reach the live filter: {live_clear:?}"
+    );
 }
 
 #[test]

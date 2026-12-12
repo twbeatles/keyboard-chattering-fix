@@ -7,7 +7,7 @@
 //! visible and the counters moved, and locks are never held across Win32
 //! calls.
 
-use std::sync::atomic::Ordering;
+use std::sync::{Mutex, atomic::Ordering};
 
 use windows::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, WPARAM},
@@ -18,17 +18,21 @@ use super::super::{
     dialog::msg_box,
     history::write_cell,
     ids::*,
+    keys::vk_name,
     paint::{ThemeColors, theme_is_dark},
     settings_form,
     state::{SAVED, current_lang},
     text::{combo_sel, get_text, set_text},
 };
-use super::model::{advice_line, changes_text, prefill_ms, repeat_keys_line, suggested_changes};
+use super::model::{
+    ComparePoint, RevertAction, advice_line, changes_text, compare_points, compare_text,
+    prefill_ms, repeat_keys_line, revert_action, suggested_changes,
+};
 use super::table::{STATE, SUPPRESS_SELECT, invalidate, list, picker_vks, refresh, take_snapshot};
 use crate::{
     app::state::SHARED,
-    debounce::{KeySet, can_be_repeat_key},
-    i18n::strings,
+    debounce::{KeySet, MeasureFrom, can_be_repeat_key},
+    i18n::{fill, strings},
     recommend::recommend,
 };
 
@@ -158,6 +162,8 @@ pub(crate) unsafe fn apply_override(hwnd: HWND) {
             return;
         };
         let written = settings_form::set_key_override(vk, Some(ms));
+        // The live value (clamped) is what a running comparison must match.
+        compare_note_applied(vk, live_override(vk));
         after_change(hwnd, vk, written);
     }
 }
@@ -169,6 +175,7 @@ pub(crate) unsafe fn clear_override(hwnd: HWND) {
             return;
         };
         let written = settings_form::set_key_override(vk, None);
+        compare_note_applied(vk, live_override(vk));
         after_change(hwnd, vk, written);
     }
 }
@@ -225,6 +232,12 @@ pub(crate) unsafe fn apply_all_suggestions(hwnd: HWND) {
         let set: Vec<(u8, Option<u64>)> =
             changes.iter().map(|&(vk, _, ms)| (vk, Some(ms))).collect();
         let written = settings_form::set_key_overrides(&set);
+        let compared = COMPARE.lock().unwrap().as_ref().map(|c| c.vk);
+        if let Some(vk) = compared
+            && set.iter().any(|&(changed, _)| changed == vk)
+        {
+            compare_note_applied(vk, live_override(vk));
+        }
         invalidate();
         refresh(hwnd, true);
         let selected = STATE.lock().unwrap().selected;
@@ -233,6 +246,169 @@ pub(crate) unsafe fn apply_all_suggestions(hwnd: HWND) {
         }
         if !written {
             msg_box(hwnd, s.title, s.save_failed, MB_OK | MB_ICONWARNING);
+        }
+    }
+}
+
+/// Before/after comparison of one key (N1): the segment being measured,
+/// kept in session memory only. Only this key's deltas are compared, so
+/// the default recording mode is enough.
+#[derive(Clone)]
+struct CompareSession {
+    vk: u8,
+    before: ComparePoint,
+    before_override: Option<u64>,
+    /// Last window applied to the key during the session (`None` = the
+    /// user never applied one). Compared against the live value on revert
+    /// so an outside change is kept instead of overwritten.
+    last_applied: Option<Option<u64>>,
+}
+
+static COMPARE: Mutex<Option<CompareSession>> = Mutex::new(None);
+
+/// The live per-key override (`None` = the key follows the global window).
+fn live_override(vk: u8) -> Option<u64> {
+    SHARED.get().and_then(|shared| {
+        let shared = shared.lock().unwrap();
+        let (ms, custom) = shared.debouncer.key_threshold_ms(vk);
+        custom.then_some(ms)
+    })
+}
+
+/// One end of the comparison: the live window and this key's counters,
+/// copied under one short lock.
+fn compare_point(vk: u8) -> Option<ComparePoint> {
+    SHARED.get().map(|shared| {
+        let shared = shared.lock().unwrap();
+        let d = &shared.debouncer;
+        let (ms, custom) = d.key_threshold_ms(vk);
+        let i = vk as usize;
+        ComparePoint {
+            threshold_ms: ms,
+            custom,
+            app_threshold: d.app_threshold_ms(),
+            measure_release: d.measure_from() != MeasureFrom::Press,
+            presses: d.per_key_presses[i],
+            blocked: d.per_key_blocked[i],
+        }
+    })
+}
+
+/// Remember a window applied to the compared key while it runs.
+pub(crate) fn compare_note_applied(vk: u8, value: Option<u64>) {
+    let mut slot = COMPARE.lock().unwrap();
+    if let Some(session) = slot.as_mut()
+        && session.vk == vk
+    {
+        session.last_applied = Some(value);
+    }
+}
+
+/// "Start key comparison": measure the selected key as it is now.
+pub(crate) unsafe fn compare_start(hwnd: HWND) {
+    unsafe {
+        let s = strings(current_lang());
+        if let Some(session) = COMPARE.lock().unwrap().as_ref() {
+            msg_box(
+                hwnd,
+                s.title,
+                &fill(s.compare_running_fmt, &[&vk_name(session.vk)]),
+                MB_OK | MB_ICONINFORMATION,
+            );
+            return;
+        }
+        let Some(vk) = STATE.lock().unwrap().selected else {
+            msg_box(
+                hwnd,
+                s.title,
+                s.compare_need_key,
+                MB_OK | MB_ICONINFORMATION,
+            );
+            return;
+        };
+        let (Some(point), before_override) = (compare_point(vk), live_override(vk)) else {
+            return;
+        };
+        let started = fill(
+            s.compare_started_fmt,
+            &[&vk_name(vk), &point.threshold_ms.to_string()],
+        );
+        *COMPARE.lock().unwrap() = Some(CompareSession {
+            vk,
+            before: point,
+            before_override,
+            last_applied: None,
+        });
+        msg_box(hwnd, s.title, &started, MB_OK | MB_ICONINFORMATION);
+    }
+}
+
+/// "Finish comparison": show before/after for the key; "No" restores the
+/// override from before unless it changed outside the comparison.
+pub(crate) unsafe fn compare_finish(hwnd: HWND) {
+    unsafe {
+        let s = strings(current_lang());
+        let Some(session) = COMPARE.lock().unwrap().clone() else {
+            msg_box(
+                hwnd,
+                s.title,
+                s.compare_need_key,
+                MB_OK | MB_ICONINFORMATION,
+            );
+            return;
+        };
+        let Some(after) = compare_point(session.vk) else {
+            return;
+        };
+        let outcome = compare_points(&session.before, &after);
+        let answer = msg_box(
+            hwnd,
+            s.title,
+            &compare_text(s, session.vk, &session.before, &after, &outcome),
+            MB_YESNO | MB_ICONQUESTION,
+        );
+        if answer == IDYES {
+            // The live window (saved by Apply) stays; only the session ends.
+            *COMPARE.lock().unwrap() = None;
+            return;
+        }
+        match revert_action(
+            live_override(session.vk),
+            session.before_override,
+            session.last_applied,
+        ) {
+            RevertAction::ExternalChange => {
+                // Changed elsewhere: keep the live value and the session, so
+                // the user can re-apply and finish again.
+                msg_box(
+                    hwnd,
+                    s.title,
+                    &fill(s.compare_external_fmt, &[&vk_name(session.vk)]),
+                    MB_OK | MB_ICONWARNING,
+                );
+            }
+            action => {
+                let mut written = true;
+                if action == RevertAction::Restore {
+                    written = settings_form::set_key_override(session.vk, session.before_override);
+                }
+                *COMPARE.lock().unwrap() = None;
+                invalidate();
+                refresh(hwnd, true);
+                select_key(hwnd, session.vk, true);
+                if !written {
+                    msg_box(hwnd, s.title, s.save_failed, MB_OK | MB_ICONWARNING);
+                } else {
+                    let done = match session.before_override {
+                        Some(ms) => fill(
+                            s.compare_reverted_fmt,
+                            &[&vk_name(session.vk), &ms.to_string()],
+                        ),
+                        None => fill(s.compare_reverted_default_fmt, &[&vk_name(session.vk)]),
+                    };
+                    msg_box(hwnd, s.title, &done, MB_OK | MB_ICONINFORMATION);
+                }
+            }
         }
     }
 }

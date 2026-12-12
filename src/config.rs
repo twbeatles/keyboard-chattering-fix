@@ -9,7 +9,7 @@
 /// Application version. Single source of truth for the update pipeline:
 /// must match `[package] version` in `Cargo.toml` and the `v{VERSION}`
 /// GitHub Release tag. `tests/version_sync.rs` enforces this.
-pub const VERSION: &str = "0.3.10";
+pub const VERSION: &str = "0.3.11";
 /// Project page opened from Help > Homepage.
 pub const HOMEPAGE_URL: &str = "https://github.com/twbeatles/keyboard-chattering-fix";
 /// Ed25519 public key (base64, 32 bytes) that verifies `update.json`.
@@ -20,7 +20,7 @@ pub const UPDATE_PUBLIC_KEY_B64: &str = "YFczqFoqyNDWEXJrbbgLvJoIOMrNT3q0pigHPnY
 mod autostart;
 mod model;
 mod sound;
-mod storage;
+pub(crate) mod storage;
 
 pub use autostart::{
     AUTOSTART_ARG, TaskError, autostart_enabled, clear_elevated_start_marker,

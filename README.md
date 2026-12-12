@@ -69,6 +69,7 @@ Just launch it and leave it in the system tray: it blocks accidental bounces in 
 #### 5. Auto Pause & Quick Tray Controls
 - **Auto pause for games & apps**: Automatically step aside while full-screen apps or specific executables (e.g. `game.exe; obs64.exe`) are in front.
 - **Per-app block windows**: Give individual apps their own window instead of the global one (e.g. `game.exe=80; editor.exe=25` in **Settings**). `0` never filters that app. Per-key overrides still win.
+- **Before/after comparison**: Pick a key, choose **Tools > Start key comparison**, change its window with Apply, type normally, then choose **Tools > Finish comparison** to compare blocked counts and rates. Answering No restores the previous window (unless it changed elsewhere).
 - **Timed pause**: Pause protection for **15 minutes** or **1 hour** from the tray or **Tools** menu; protection resumes automatically when time is up.
 - **Global hotkeys**: Toggle protection or start cleaning mode from anywhere (configured in the **Advanced** tab).
 - **Tray-friendly**: Closing the window (`X`) keeps protection running in the system tray (the icon turns gray when paused or off).
@@ -127,7 +128,7 @@ bMinimizeOnLaunch=0    # Minimize to tray on startup (1=On, 0=Off)
 bCloseToTray=1         # Minimize to tray on window close (1=On, 0=Exit)
 bRecordAllKeypress=0   # Telemetry log: 1=record all keys, 0=blocked chatter only
 iLogLimit=100          # Maximum in-memory log buffer size
-sLanguage=auto         # Interface language: "auto" (follows Windows), "ko", or "en"
+sLanguage=auto         # Interface language: "auto" (follows Windows), "ko", "en", or "ja"
 sMeasureFrom=release   # Measurement baseline: "release" or "press"
 iMinChatterMs=0        # Ignore chatter intervals below this limit (ms)
 bExcludeInjected=1     # Ignore synthetic events from AHK/IME/macros (1=On)
@@ -171,7 +172,7 @@ key.02=0               # 0 = never filter this key or button (right mouse button
 - Update manifests are cryptographically signed (Ed25519) and applied by `kcfix-updater.exe` with automatic rollback on failure. See [docs/UPDATE.md](docs/UPDATE.md) for maintainer details.
 - Behind a proxy: `HTTPS_PROXY`/`ALL_PROXY` and manual Windows proxy settings are supported.
 
-#### Building & Testing (Rust 2024 / MSRV 1.85 on Windows 10/11 64-bit)
+#### Building & Testing (Rust 2024 / MSRV 1.88 on Windows 10/11 64-bit)
 ```powershell
 git clone https://github.com/twbeatles/keyboard-chattering-fix.git
 cd keyboard-chattering-fix
@@ -241,6 +242,7 @@ The compiled binary is created at `target/release/keyboard-chattering-fix.exe`.
 #### 5. 상황별 자동 일시 중지 & 빠른 제어
 - **게임·전체 화면 자동 일시 중지**: 특정 프로그램(예: `game.exe; obs64.exe`)이나 전체 화면 앱이 앞에 있을 때는 보호를 자동으로 잠시 멈춥니다.
 - **앱별 차단 기준**: 전역 기준 대신 앱마다 다른 기준을 쓸 수 있습니다(**설정**에서 예: `game.exe=80; editor.exe=25`). `0`이면 그 앱은 막지 않습니다. 키별 개별 기준이 있으면 그게 우선합니다.
+- **조정 전후 비교**: 키를 고르고 **도구 > 선택 키 비교 시작**으로 측정을 시작한 뒤 [적용]으로 기준을 바꾸고 평소대로 입력한 다음 **도구 > 비교 종료·결과**에서 막힘 횟수와 차단율을 비교하세요. 유지하지 않기로 하면(아니요) 비교 전 기준으로 되돌립니다(비교 중 바깥에서 바뀐 값은 그대로 둠).
 - **시간 정해 잠시 멈추기**: 트레이 메뉴 또는 **도구** 메뉴에서 **15분** 또는 **1시간** 동안 잠시 멈출 수 있으며, 시간이 지나면 자동으로 보호가 재개됩니다.
 - **전역 단축키**: 어떤 화면에서든 보호 켜기/끄기 및 청소 모드를 바로 실행할 수 있습니다(**고급** 탭에서 지정).
 - **깔끔한 트레이 상주**: 창을 닫아도(`X`) 트레이에서 계속 보호하며, 보호가 꺼지거나 멈추면 트레이 아이콘이 회색으로 바뀝니다.
@@ -299,7 +301,7 @@ bMinimizeOnLaunch=0    # 실행 시 트레이로 최소화 (1=켜짐, 0=꺼짐)
 bCloseToTray=1         # 창 닫기(X) 시 트레이로 최소화 (1=켜짐, 0=완전 종료)
 bRecordAllKeypress=0   # 모든 키 누름 로깅 (1=모든 키, 0=차단된 채터링만)
 iLogLimit=100          # 메모리 내 실시간 로그 보관 수
-sLanguage=auto         # 인터페이스 언어 ("auto"=Windows 언어 자동 인식, "ko", "en")
+sLanguage=auto         # 인터페이스 언어 ("auto"=Windows 언어 자동 인식, "ko", "en", "ja")
 sMeasureFrom=release   # 간격 측정 기준 ("release" 또는 "press")
 iMinChatterMs=0        # 이 값보다 작은 간격은 결함 입력으로 간주하여 통과
 bExcludeInjected=1     # 외부 매크로/IME 합성 입력 제외 (1=권장)
@@ -343,7 +345,7 @@ key.02=0               # 0 = 이 키·버튼은 거르지 않음 (마우스 오�
 - 업데이트는 디지털 서명(Ed25519)과 해시 검증을 거친 뒤 `kcfix-updater.exe`가 안전하게 교체하며, 실패 시 자동으로 이전 버전으로 복구됩니다. 자세한 배포 절차는 [docs/UPDATE.md](docs/UPDATE.md)를 참고하세요.
 - 프록시 환경에서는 `HTTPS_PROXY`/`ALL_PROXY` 또는 Windows 수동 프록시 설정을 지원합니다.
 
-#### 직접 빌드 및 테스트 (Windows 10/11 64비트, Rust 2024 / MSRV 1.85)
+#### 직접 빌드 및 테스트 (Windows 10/11 64비트, Rust 2024 / MSRV 1.88)
 ```powershell
 git clone https://github.com/twbeatles/keyboard-chattering-fix.git
 cd keyboard-chattering-fix

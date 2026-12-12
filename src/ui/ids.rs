@@ -158,6 +158,9 @@ pub(crate) const MENU_PAUSE_60: usize = 1019;
 /// Turn protection back on (clears a timed pause). Not in any menu: it is
 /// the `--resume` CLI control of the running instance.
 pub(crate) const MENU_RESUME: usize = 1020;
+/// Before/after comparison of the selected key (Tools menu).
+pub(crate) const MENU_COMPARE_START: usize = 1021;
+pub(crate) const MENU_COMPARE_FINISH: usize = 1022;
 
 pub(crate) const WM_TRAY: u32 = WM_APP + 1;
 /// Posted from the update/elevation worker threads after the helper is

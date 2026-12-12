@@ -15,7 +15,8 @@ use crate::{
 };
 
 use super::model::{
-    KeysSnapshot, advice_line, changes_text, prefill_ms, render_rows, suggested_changes,
+    ComparePoint, KeysSnapshot, RevertAction, advice_line, changes_text, compare_points,
+    compare_text, prefill_ms, render_rows, revert_action, suggested_changes,
 };
 use super::table::{columns, picker_order};
 use crate::debounce::GAP_BUCKET_MS;
@@ -141,7 +142,7 @@ fn apply_all_changes_suggested_keys_but_not_unfiltered_ones() {
     }
     let many: Vec<(u8, u64, u64)> = (0x41..0x50).map(|vk| (vk, 35, 20)).collect();
     let text = changes_text(strings(Language::En), &many);
-    assert!(text.starts_with("Apply the suggested window to 15 keys?"));
+    assert!(text.starts_with("Apply the suggested window to 15 keys"));
     assert_eq!(
         text.matches(
             " ms
@@ -155,11 +156,119 @@ fn apply_all_changes_suggested_keys_but_not_unfiltered_ones() {
 }
 
 #[test]
+fn rows_mark_front_app_window_but_not_overrides() {
+    let s = strings(Language::En);
+    let mut snap = snapshot();
+    snap.app_threshold = Some(50);
+    let rows = render_rows(s, &snap);
+    // A (50 ms, not custom) shows the app mark when the app window is 50.
+    assert_eq!(rows[0].cells[1], "50 ms (app)");
+    // Space keeps the custom mark even when it equals the app window.
+    snap.app_threshold = Some(80);
+    let rows = render_rows(s, &snap);
+    let space = rows.iter().find(|r| r.vk == 0x20).expect("Space row");
+    assert_eq!(space.cells[1], "80 ms (custom)");
+}
+
+#[test]
 fn prefill_takes_the_suggestion_else_the_current_window() {
     let snap = snapshot();
     assert_eq!(prefill_ms(&snap, 0x41), 20);
     assert_eq!(prefill_ms(&snap, 0x20), 80);
     assert_eq!(prefill_ms(&snap, 0x01), 50);
+}
+
+fn compare_point(threshold_ms: u64, presses: u64, blocked: u64) -> ComparePoint {
+    ComparePoint {
+        threshold_ms,
+        custom: true,
+        app_threshold: None,
+        measure_release: true,
+        presses,
+        blocked,
+    }
+}
+
+#[test]
+fn compare_uses_only_the_key_deltas_and_flags_caveats() {
+    let before = compare_point(35, 100, 10);
+    let after = ComparePoint {
+        threshold_ms: 20,
+        presses: 300,
+        blocked: 15,
+        ..compare_point(20, 300, 15)
+    };
+    let out = compare_points(&before, &after);
+    assert_eq!(out.press_delta, 200);
+    assert_eq!(out.blocked_delta, 5);
+    assert!((out.segment_rate - 2.5).abs() < 1e-9);
+    assert!((out.before_rate - 10.0).abs() < 1e-9);
+    assert!((out.after_rate - 5.0).abs() < 1e-9);
+    assert!(!out.baseline_changed && !out.app_changed && !out.counters_reset);
+    assert!(!out.sample_small);
+
+    // Changed baseline, changed app, too few presses, cleared counters.
+    let odd = ComparePoint {
+        measure_release: false,
+        app_threshold: Some(80),
+        presses: 50,
+        blocked: 2,
+        ..compare_point(20, 50, 2)
+    };
+    let out = compare_points(&before, &odd);
+    assert!(out.baseline_changed && out.app_changed && out.counters_reset);
+    assert!(out.sample_small);
+    assert_eq!(out.press_delta, 0);
+}
+
+#[test]
+fn revert_restores_only_what_the_comparison_applied() {
+    use RevertAction::*;
+    // Untouched or already back: nothing to write.
+    assert_eq!(revert_action(None, None, None), AlreadySame);
+    assert_eq!(
+        revert_action(Some(20), Some(20), Some(Some(30))),
+        AlreadySame
+    );
+    // Applied during the session and unchanged since: restore.
+    assert_eq!(revert_action(Some(20), Some(50), Some(Some(20))), Restore);
+    assert_eq!(revert_action(None, Some(50), Some(None)), Restore);
+    // Changed elsewhere (or never applied here): keep the live value.
+    assert_eq!(revert_action(Some(20), Some(50), None), ExternalChange);
+    assert_eq!(
+        revert_action(Some(20), Some(50), Some(Some(30))),
+        ExternalChange
+    );
+    assert_eq!(revert_action(Some(20), None, Some(Some(20))), Restore);
+}
+
+#[test]
+fn compare_result_names_values_and_caveats_in_every_language() {
+    let before = compare_point(35, 100, 10);
+    let after = compare_point(20, 300, 15);
+    let out = compare_points(&before, &after);
+    for lang in Language::ALL.iter().copied() {
+        let text = compare_text(strings(lang), 0x41, &before, &after, &out);
+        assert!(!text.contains("{}"), "{lang:?}: {text}");
+        // Segment deltas and the segment rate lead; cumulative totals follow.
+        assert!(text.contains("+200"), "{lang:?}: {text}");
+        assert!(text.contains("+5"), "{lang:?}: {text}");
+        assert!(text.contains("2.5%"), "{lang:?}: {text}");
+        assert!(text.contains("300"), "{lang:?}: {text}");
+    }
+    // Every caveat shows up when its flag is set.
+    let odd = ComparePoint {
+        measure_release: false,
+        app_threshold: Some(80),
+        presses: 50,
+        blocked: 2,
+        ..compare_point(20, 50, 2)
+    };
+    let out = compare_points(&before, &odd);
+    let text = compare_text(strings(Language::En), 0x41, &before, &odd, &out);
+    // Three result lines plus one note line per caveat (all four set).
+    assert_eq!(text.matches('\n').count(), 7, "{text}");
+    assert!(!text.contains("{}"), "{text}");
 }
 
 #[test]

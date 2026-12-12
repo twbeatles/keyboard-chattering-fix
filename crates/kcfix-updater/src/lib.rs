@@ -213,9 +213,17 @@ fn rollback_swap(current: &Path, backup: &Path) -> Result<(), String> {
     // path, never on success.
     const ROLLBACK_ATTEMPTS: u32 = 4;
     const ROLLBACK_RETRY_WAIT: Duration = Duration::from_millis(150);
-    if let Err(err) = std::fs::remove_file(current) {
-        warn!(current = %current.display(), %err, "rollback could not remove failed replacement");
-    }
+    // Whether the first stage (removing the failed image) succeeded: the
+    // final error names it, so a later diagnosis can tell a delete problem
+    // (target still present, rename blocked by it) from a rename problem
+    // (free target, backup held by a scanner).
+    let removed = match std::fs::remove_file(current) {
+        Ok(()) => true,
+        Err(err) => {
+            warn!(current = %current.display(), %err, "rollback could not remove failed replacement");
+            false
+        }
+    };
     let mut attempt = 0;
     loop {
         match std::fs::rename(backup, current) {
@@ -227,7 +235,13 @@ fn rollback_swap(current: &Path, backup: &Path) -> Result<(), String> {
             }
             Err(err) => {
                 error!(%err, "catastrophic: rollback failed");
-                return Err(err.to_string());
+                return Err(format!(
+                    "rename {} -> {} failed after {ROLLBACK_ATTEMPTS} attempts: {err} \
+                     (failed image removed: {removed}, target present: {})",
+                    backup.display(),
+                    current.display(),
+                    current.exists(),
+                ));
             }
         }
     }

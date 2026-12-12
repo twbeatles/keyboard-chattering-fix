@@ -41,8 +41,10 @@ pub(super) fn columns(s: &Strings) -> [(&'static str, i32, bool); 4] {
 
 // --- Window glue (UI thread) ---------------------------------------------
 
-/// Change key of the last render: (total presses, blocked, global window).
-pub(super) type RenderKey = (u64, u64, u64);
+/// Change key of the last render: (total presses, blocked, global window,
+/// front-app window). The app window is included so switching apps without
+/// typing still re-renders instead of showing the previous app's values.
+pub(super) type RenderKey = (u64, u64, u64, Option<u64>);
 
 pub(super) struct State {
     pub(super) rows: Vec<KeyRow>,
@@ -100,7 +102,13 @@ pub(super) fn take_snapshot() -> Option<(RenderKey, Box<KeysSnapshot>)> {
         snap.thresholds[vk as usize] = d.key_threshold_ms(vk);
         snap.hist[vk as usize] = *d.gap_histogram(vk);
     }
-    let key = (d.total_presses, d.blocked_presses, d.threshold_ms());
+    snap.app_threshold = d.app_threshold_ms();
+    let key = (
+        d.total_presses,
+        d.blocked_presses,
+        d.threshold_ms(),
+        d.app_threshold_ms(),
+    );
     Some((key, snap))
 }
 
@@ -173,7 +181,12 @@ pub(crate) unsafe fn refresh(hwnd: HWND, force: bool) {
         let key = {
             let g = shared.lock().unwrap();
             let d = &g.debouncer;
-            (d.total_presses, d.blocked_presses, d.threshold_ms())
+            (
+                d.total_presses,
+                d.blocked_presses,
+                d.threshold_ms(),
+                d.app_threshold_ms(),
+            )
         };
         if !force && last_key == Some(key) {
             return;

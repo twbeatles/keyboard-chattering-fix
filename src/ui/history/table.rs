@@ -58,8 +58,9 @@ pub(super) fn columns(s: &Strings, view: HistoryView) -> Vec<(&'static str, i32,
 
 // --- Window glue (UI thread) ---------------------------------------------
 
-/// Change key of the last render: (log seq, total, blocked, record-all).
-pub(super) type RenderKey = (u64, u64, u64, bool);
+/// Change key of the last render: (log seq, total, blocked, record-all,
+/// front-app window).
+pub(super) type RenderKey = (u64, u64, u64, bool, Option<u64>);
 
 pub(super) struct State {
     view: HistoryView,
@@ -252,8 +253,9 @@ pub(crate) unsafe fn refresh(hwnd: HWND, force: bool) {
                     d.total_presses,
                     d.blocked_presses,
                     d.record_all_keys,
+                    d.app_threshold_ms(),
                 ),
-                _ => (d.log_seq, 0, 0, d.record_all_keys),
+                _ => (d.log_seq, 0, 0, d.record_all_keys, d.app_threshold_ms()),
             };
             if !force && last_key == Some(key) {
                 return;
@@ -269,6 +271,7 @@ pub(crate) unsafe fn refresh(hwnd: HWND, force: bool) {
                         blocked: d.per_key_blocked,
                         week_blocked,
                         thresholds,
+                        app_threshold: d.app_threshold_ms(),
                     }))
                 }
                 _ => Snapshot::Events(d.log_events.iter().copied().collect()),

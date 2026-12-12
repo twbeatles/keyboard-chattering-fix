@@ -79,11 +79,20 @@ pub(super) fn week_blocked_now() -> [u64; 256] {
 }
 
 /// A key's block window as shown in the lists: `50 ms`, `80 ms (custom)`,
-/// or "Not filtered" for a per-key 0 and for Shift/Ctrl by default.
-pub(crate) fn threshold_cell(s: &Strings, ms: u64, custom: bool) -> String {
+/// `80 ms (app)` when the value comes from the front app's profile, or
+/// "Not filtered" for a per-key 0 and for Shift/Ctrl by default.
+/// The app mark keeps a threshold that changed only because the foreground
+/// app changed from looking like a saved per-key override.
+pub(crate) fn threshold_cell_with_app(
+    s: &Strings,
+    ms: u64,
+    custom: bool,
+    app_threshold: Option<u64>,
+) -> String {
     match (ms, custom) {
         (0, _) => s.threshold_off.to_string(),
         (ms, true) => fill(s.threshold_custom_fmt, &[&ms.to_string()]),
+        (ms, false) if app_threshold == Some(ms) => fill(s.threshold_app_fmt, &[&ms.to_string()]),
         (ms, false) => format!("{ms} ms"),
     }
 }
@@ -96,6 +105,8 @@ pub(crate) struct KeyTotals {
     pub week_blocked: [u64; 256],
     /// (ms, is a per-key override)
     pub thresholds: [(u64, bool); 256],
+    /// Block window of the front app's profile (`None` = global window).
+    pub app_threshold: Option<u64>,
 }
 
 /// Per-key summary rows: keys that were ever pressed, most-blocked first.
@@ -126,7 +137,7 @@ pub(crate) fn render_keys(s: &Strings, t: &KeyTotals, query: &str) -> Vec<Row> {
                     t.presses[i].to_string(),
                     t.blocked[i].to_string(),
                     format!("{rate:.1}%"),
-                    threshold_cell(s, ms, custom),
+                    threshold_cell_with_app(s, ms, custom, t.app_threshold),
                     t.week_blocked[i].to_string(),
                 ],
                 highlight: t.blocked[i] > 0,

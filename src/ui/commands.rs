@@ -15,7 +15,7 @@ use super::{
     dialog::{msg_box, show_about},
     elevation, files, foreground, history,
     ids::*,
-    keys,
+    keys, keys_page,
     settings_form::persist_live,
     state::{SAVED, current_lang},
     stats::update_stats,
@@ -166,11 +166,11 @@ pub(crate) unsafe fn trends_tick(hwnd: HWND) {
             return;
         };
         let today = crate::config::today_yyyymmdd();
-        let unalerted: Vec<(u8, u64, u64)> = {
+        let unalerted: Vec<(u8, u64, u64, f64, f64)> = {
             let saved = saved.lock().unwrap();
             crate::recommend::worst_keys(&saved.day_history, today, usize::MAX)
                 .into_iter()
-                .filter(|(vk, _, _)| {
+                .filter(|(vk, _, _, _, _)| {
                     !saved
                         .alerted
                         .iter()
@@ -185,10 +185,16 @@ pub(crate) unsafe fn trends_tick(hwnd: HWND) {
         let s = strings(current_lang());
         let lines: Vec<String> = unalerted
             .iter()
-            .map(|(vk, recent, prev)| {
+            .map(|(vk, recent, prev, recent_rate, prev_rate)| {
                 fill(
                     s.trend_key_fmt,
-                    &[&keys::vk_name(*vk), &recent.to_string(), &prev.to_string()],
+                    &[
+                        &keys::vk_name(*vk),
+                        &recent.to_string(),
+                        &prev.to_string(),
+                        &format!("{recent_rate:.1}"),
+                        &format!("{prev_rate:.1}"),
+                    ],
                 )
             })
             .collect();
@@ -199,7 +205,7 @@ pub(crate) unsafe fn trends_tick(hwnd: HWND) {
         tray::balloon(hwnd, &text);
         if let Some(saved) = SAVED.get() {
             let mut saved = saved.lock().unwrap();
-            let vks: Vec<u8> = unalerted.iter().map(|(vk, _, _)| *vk).collect();
+            let vks: Vec<u8> = unalerted.iter().map(|(vk, _, _, _, _)| *vk).collect();
             match saved.alerted.iter_mut().find(|(d, _)| *d == today) {
                 Some((_, list)) => {
                     list.extend(vks.iter().copied());
@@ -326,6 +332,8 @@ pub(crate) unsafe fn run(hwnd: HWND, cmd: usize) {
             MENU_EXPORT_HISTORY => files::export_history(hwnd),
             MENU_EXPORT_SETTINGS => files::export_settings(hwnd),
             MENU_IMPORT_SETTINGS => files::import_settings(hwnd),
+            MENU_COMPARE_START => keys_page::compare_start(hwnd),
+            MENU_COMPARE_FINISH => keys_page::compare_finish(hwnd),
             MENU_RUN_ELEVATED => elevation::relaunch_elevated(hwnd),
             MENU_ELEVATED_AUTOSTART => elevation::toggle_task(hwnd),
             MENU_EXIT => {

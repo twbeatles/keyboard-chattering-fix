@@ -86,6 +86,9 @@ pub(crate) unsafe fn install(hwnd: HWND) {
         item(tools, MENU_RESET_STATS, &format!("{}…", s.reset_stats_btn));
         item(tools, MENU_CLEAR_LOG, s.menu_clear_log);
         separator(tools);
+        item(tools, MENU_COMPARE_START, s.menu_compare_start);
+        item(tools, MENU_COMPARE_FINISH, s.menu_compare_finish);
+        separator(tools);
         item(tools, MENU_OPEN_CPL, s.open_cpl_btn);
         item(tools, MENU_OPEN_CONFIG, s.menu_open_config);
         separator(tools);

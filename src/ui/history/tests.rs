@@ -99,6 +99,7 @@ fn totals() -> KeyTotals {
         blocked: [0; 256],
         week_blocked: [0; 256],
         thresholds: [(50, false); 256],
+        app_threshold: None,
     };
     t.presses[0x41] = 100;
     t.blocked[0x41] = 5;
@@ -129,6 +130,46 @@ fn key_summary_sorts_by_blocked_and_marks_overrides() {
 }
 
 #[test]
+fn key_summary_marks_front_app_window() {
+    for lang in Language::ALL.iter().copied() {
+        let s = strings(lang);
+        let mut t = totals();
+        t.app_threshold = Some(80);
+        t.thresholds[0x41] = (80, false);
+        let rows = render_keys(s, &t, "a");
+        let a = rows.iter().find(|r| r.cells[0] == "A").expect("A row");
+        // Full-width parentheses in Japanese, ASCII elsewhere.
+        let marker = match lang {
+            Language::Ko => "앱",
+            Language::Ja => "アプリ",
+            _ => "app",
+        };
+        assert!(a.cells[4].contains(marker), "{lang:?}: {}", a.cells[4]);
+        // A per-key override keeps the custom mark, never the app mark.
+        let space = render_keys(s, &t, "space");
+        assert!(!space.is_empty());
+        assert!(
+            !space[0].cells[4].contains(marker),
+            "{lang:?}: {}",
+            space[0].cells[4]
+        );
+    }
+    let s = strings(Language::En);
+    assert_eq!(
+        super::rows::threshold_cell_with_app(s, 80, false, Some(80)),
+        "80 ms (app)"
+    );
+    assert_eq!(
+        super::rows::threshold_cell_with_app(s, 80, false, Some(100)),
+        "80 ms"
+    );
+    assert_eq!(
+        super::rows::threshold_cell_with_app(s, 80, false, None),
+        "80 ms"
+    );
+}
+
+#[test]
 fn key_summary_skips_unused_keys_and_honours_query() {
     let s = strings(Language::En);
     let empty = KeyTotals {
@@ -136,6 +177,7 @@ fn key_summary_skips_unused_keys_and_honours_query() {
         blocked: [0; 256],
         week_blocked: [0; 256],
         thresholds: [(50, false); 256],
+        app_threshold: None,
     };
     assert!(render_keys(s, &empty, "").is_empty());
     let rows = render_keys(s, &totals(), "b");

@@ -66,26 +66,65 @@ pub fn window_sums(history: &[DayEntry], end_days: u64, window_days: u64) -> [(u
     sums
 }
 
+/// Previous-window presses at or above this make the block *rate*
+/// meaningful: below it, a few presses decide the ratio, so the blocked
+/// count alone rules.
+pub const DETERIORATE_MIN_PREV_PRESSES: u64 = 100;
+
 /// Whether a key's blocked count calls for a switch check: enough recent
-/// blocks, and either new chatter or a several-fold jump.
-fn deteriorated(recent_blocked: u64, prev_blocked: u64) -> bool {
-    recent_blocked >= DETERIORATE_MIN_BLOCKED
-        && (prev_blocked == 0 || recent_blocked >= prev_blocked.saturating_mul(DETERIORATE_RATIO))
+/// blocks, and either new chatter or a several-fold jump. The jump must
+/// also survive a rate check when both windows saw real usage, so typing
+/// ten times more (10/100 -> 30/1000) does not read as a worse switch.
+fn deteriorated(recent: (u64, u64), prev: (u64, u64)) -> bool {
+    let (recent_presses, recent_blocked) = recent;
+    let (prev_presses, prev_blocked) = prev;
+    if recent_blocked < DETERIORATE_MIN_BLOCKED {
+        return false;
+    }
+    if prev_blocked == 0 {
+        // Fresh onset, even with no previous blocks.
+        return true;
+    }
+    if recent_blocked < prev_blocked.saturating_mul(DETERIORATE_RATIO) {
+        return false;
+    }
+    if prev_presses < DETERIORATE_MIN_PREV_PRESSES {
+        // Too little previous typing for a rate to mean anything.
+        return true;
+    }
+    if recent_presses == 0 {
+        // Degenerate day split; keep the count signal.
+        return true;
+    }
+    (recent_blocked as u128) * (prev_presses as u128)
+        >= (prev_blocked as u128) * (recent_presses as u128)
 }
 
-/// Deteriorated keys as `(vk, recent blocked, previous blocked)`, worst
-/// first, at most `max` of them. Empty when `today` is unreadable.
-pub fn worst_keys(history: &[DayEntry], today: u32, max: usize) -> Vec<(u8, u64, u64)> {
+/// Block rate of a window, for the alert text (ISSUE-003): counts alone
+/// cannot tell a usage surge from a worse switch.
+fn block_rate(blocked: u64, presses: u64) -> f64 {
+    if presses == 0 {
+        0.0
+    } else {
+        blocked as f64 * 100.0 / presses as f64
+    }
+}
+
+/// Deteriorated keys as `(vk, recent blocked, previous blocked, recent
+/// rate, previous rate)`, worst first, at most `max` of them. Empty when
+/// `today` is unreadable.
+pub fn worst_keys(history: &[DayEntry], today: u32, max: usize) -> Vec<(u8, u64, u64, f64, f64)> {
     let Some(end) = ymd_to_days(today) else {
         return Vec::new();
     };
     let prev_end = end.saturating_sub(TREND_WINDOW_DAYS);
     let recent = window_sums(history, end, TREND_WINDOW_DAYS);
     let prev = window_sums(history, prev_end, TREND_WINDOW_DAYS);
-    let mut out: Vec<(u8, u64, u64)> = (0..=255u8)
+    let mut out: Vec<(u8, u64, u64, f64, f64)> = (0..=255u8)
         .filter_map(|vk| {
-            let (rb, pb) = (recent[vk as usize].1, prev[vk as usize].1);
-            deteriorated(rb, pb).then_some((vk, rb, pb))
+            let r = recent[vk as usize];
+            let p = prev[vk as usize];
+            deteriorated(r, p).then_some((vk, r.1, p.1, block_rate(r.1, r.0), block_rate(p.1, p.0)))
         })
         .collect();
     out.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
@@ -134,12 +173,25 @@ mod tests {
 
     #[test]
     fn deterioration_needs_enough_blocks_and_a_jump() {
-        assert!(!deteriorated(19, 0));
-        assert!(deteriorated(20, 0));
-        assert!(deteriorated(20, 6));
-        assert!(!deteriorated(20, 7));
-        assert!(deteriorated(60, 20));
-        assert!(!deteriorated(59, 20));
+        assert!(!deteriorated((0, 19), (0, 0)));
+        assert!(deteriorated((0, 20), (0, 0)));
+        assert!(deteriorated((0, 20), (0, 6)));
+        assert!(!deteriorated((0, 20), (0, 7)));
+        assert!(deteriorated((0, 60), (0, 20)));
+        assert!(!deteriorated((0, 59), (0, 20)));
+    }
+
+    #[test]
+    fn usage_surge_without_a_rate_rise_is_not_deterioration() {
+        // 10/100 -> 30/1000: the count tripled but the rate fell 10% -> 3%.
+        assert!(!deteriorated((1000, 30), (100, 10)));
+        // Same rate at ten times the typing still fires: the absolute jump
+        // is real and the numbers shown let the user tell it apart.
+        assert!(deteriorated((1000, 100), (100, 10)));
+        // Genuine worsening with real usage on both sides still fires.
+        assert!(deteriorated((1000, 300), (1000, 100)));
+        // Thin previous sample: the count jump alone decides.
+        assert!(deteriorated((50, 30), (10, 10)));
     }
 
     #[test]
@@ -151,7 +203,10 @@ mod tests {
             day(20261120, 0x43, 1000, 3),  // below the minimum
         ];
         let worst = worst_keys(&history, 20261124, 10);
-        assert_eq!(worst, vec![(0x41, 30, 5), (0x42, 25, 0)]);
+        assert_eq!(
+            worst,
+            vec![(0x41, 30, 5, 3.0, 0.5), (0x42, 25, 0, 2.5, 0.0)]
+        );
         assert_eq!(worst_keys(&history, 20261124, 1).len(), 1);
         assert!(worst_keys(&history, 99999999, 10).is_empty());
     }

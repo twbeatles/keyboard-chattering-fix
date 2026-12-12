@@ -7,7 +7,7 @@
 //! visible and the counters moved, and locks are never held across Win32
 //! calls.
 
-use super::super::history::threshold_cell;
+use super::super::history::threshold_cell_with_app;
 use super::super::keys::vk_name;
 use crate::{
     debounce::{GAP_BUCKETS, GapHistogram, KeySet},
@@ -22,6 +22,8 @@ pub(crate) struct KeysSnapshot {
     /// (ms, is a per-key override)
     pub thresholds: [(u64, bool); 256],
     pub hist: Box<[GapHistogram; 256]>,
+    /// Block window of the front app's profile (`None` = global window).
+    pub app_threshold: Option<u64>,
 }
 
 impl KeysSnapshot {
@@ -34,6 +36,7 @@ impl KeysSnapshot {
                 .into_boxed_slice()
                 .try_into()
                 .expect("256 histograms"),
+            app_threshold: None,
         })
     }
 }
@@ -130,7 +133,7 @@ pub(crate) fn render_rows(s: &Strings, snap: &KeysSnapshot) -> Vec<KeyRow> {
                 vk,
                 cells: vec![
                     vk_name(vk),
-                    threshold_cell(s, ms, custom),
+                    threshold_cell_with_app(s, ms, custom, snap.app_threshold),
                     advice_cell(s, advice),
                     snap.blocked[i].to_string(),
                 ],
@@ -138,6 +141,139 @@ pub(crate) fn render_rows(s: &Strings, snap: &KeysSnapshot) -> Vec<KeyRow> {
             }
         })
         .collect()
+}
+
+/// Minimum presses in a comparison segment before its rate means
+/// anything; below it the result carries a small-sample note.
+pub const COMPARE_MIN_PRESSES: u64 = 20;
+
+/// One end of a before/after comparison of a single key.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ComparePoint {
+    pub threshold_ms: u64,
+    pub custom: bool,
+    pub app_threshold: Option<u64>,
+    /// `true` = measured from release (the default baseline).
+    pub measure_release: bool,
+    pub presses: u64,
+    pub blocked: u64,
+}
+
+/// What changed between two [`ComparePoint`]s, plus the caveats the result
+/// must carry so a changed app, baseline, reset counter, or tiny sample is
+/// not read as a better or worse window.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct CompareOutcome {
+    pub press_delta: u64,
+    pub blocked_delta: u64,
+    /// Block rate of the comparison segment alone (0 with no presses):
+    /// the cumulative rates below dilute the segment, so the dialog leads
+    /// with this one (ISSUE-001).
+    pub segment_rate: f64,
+    pub before_rate: f64,
+    pub after_rate: f64,
+    pub baseline_changed: bool,
+    pub app_changed: bool,
+    pub counters_reset: bool,
+    pub sample_small: bool,
+}
+
+pub(crate) fn block_rate(presses: u64, blocked: u64) -> f64 {
+    if presses == 0 {
+        0.0
+    } else {
+        blocked as f64 * 100.0 / presses as f64
+    }
+}
+
+/// Compare two segments of the same key: only this key's deltas are used,
+/// never the global log, so the default recording mode is enough.
+pub(crate) fn compare_points(before: &ComparePoint, after: &ComparePoint) -> CompareOutcome {
+    let counters_reset = after.presses < before.presses || after.blocked < before.blocked;
+    let press_delta = after.presses.saturating_sub(before.presses);
+    let blocked_delta = after.blocked.saturating_sub(before.blocked);
+    CompareOutcome {
+        press_delta,
+        blocked_delta,
+        segment_rate: block_rate(press_delta, blocked_delta),
+        before_rate: block_rate(before.presses, before.blocked),
+        after_rate: block_rate(after.presses, after.blocked),
+        baseline_changed: before.measure_release != after.measure_release,
+        app_changed: before.app_threshold != after.app_threshold,
+        counters_reset,
+        sample_small: press_delta < COMPARE_MIN_PRESSES,
+    }
+}
+
+/// Whether finishing with "revert" may restore the override from before
+/// the comparison: only when the live value is untouched since (`Restore`),
+/// already back (`AlreadySame`), or changed elsewhere (`ExternalChange`,
+/// which must be kept, not overwritten).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum RevertAction {
+    Restore,
+    AlreadySame,
+    ExternalChange,
+}
+
+pub(crate) fn revert_action(
+    current: Option<u64>,
+    before: Option<u64>,
+    last_applied: Option<Option<u64>>,
+) -> RevertAction {
+    if current == before {
+        RevertAction::AlreadySame
+    } else if last_applied.is_some_and(|applied| applied == current) {
+        RevertAction::Restore
+    } else {
+        RevertAction::ExternalChange
+    }
+}
+
+/// Result dialog body: deltas and rates with the caveat notes appended.
+pub(crate) fn compare_text(
+    s: &Strings,
+    vk: u8,
+    before: &ComparePoint,
+    after: &ComparePoint,
+    outcome: &CompareOutcome,
+) -> String {
+    let mut notes = String::new();
+    if outcome.counters_reset {
+        notes.push_str(s.compare_note_reset);
+    }
+    if outcome.baseline_changed {
+        notes.push_str(s.compare_note_baseline);
+    }
+    if outcome.app_changed {
+        notes.push_str(s.compare_note_app);
+    }
+    if outcome.sample_small {
+        notes.push_str(&fill(
+            s.compare_note_small_fmt,
+            &[&outcome.press_delta.to_string()],
+        ));
+    }
+    let after_ms = after.threshold_ms.to_string();
+    fill(
+        s.compare_result_fmt,
+        &[
+            &vk_name(vk),
+            &before.threshold_ms.to_string(),
+            &after_ms,
+            &outcome.press_delta.to_string(),
+            &outcome.blocked_delta.to_string(),
+            &format!("{:.1}", outcome.segment_rate),
+            &before.presses.to_string(),
+            &after.presses.to_string(),
+            &before.blocked.to_string(),
+            &after.blocked.to_string(),
+            &format!("{:.1}", outcome.before_rate),
+            &format!("{:.1}", outcome.after_rate),
+            &notes,
+            &after_ms,
+        ],
+    )
 }
 
 /// Value put in the edit box when a key is picked: the suggestion when

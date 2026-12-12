@@ -9,6 +9,6 @@ mod parse;
 mod paths;
 mod serialize;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 pub use io::{load, load_from, save, try_load};
 pub use paths::config_path;

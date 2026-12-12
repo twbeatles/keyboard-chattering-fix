@@ -164,12 +164,30 @@ pub(crate) unsafe fn on_save(hwnd: HWND) {
             &new_settings.repeat_cap_ms.to_string(),
         );
         super::super::keys_page::show_repeat_keys(hwnd, &new_settings.repeat_keys);
+        // Read before `configure` overwrites it: the dialog below only
+        // reports app-rule problems when these fields actually changed.
+        let (prev_apps, prev_profiles) = super::super::foreground::configured_app_texts();
         super::super::foreground::configure(
             &auto_apps,
             &new_settings.app_profiles,
             auto_fullscreen,
         );
         let hotkey_problems = super::super::hotkeys::apply(hwnd, &hotkey_toggle, &hotkey_cleaning);
+        // Show which app rules did not take effect as written (skipped,
+        // corrected, or overridden), like the hotkey problems below — but
+        // only when these fields changed since they were last configured
+        // (ISSUE-002): unchanged quirks must not nag on every save.
+        let app_issues =
+            super::super::foreground::validate_app_rules(&auto_apps, &new_settings.app_profiles);
+        let app_rule_problems = if super::super::foreground::app_problems_worth_showing(
+            (&prev_apps, &prev_profiles),
+            (&auto_apps, &new_settings.app_profiles),
+            &app_issues,
+        ) {
+            super::super::foreground::format_app_rule_issues(s, &app_issues)
+        } else {
+            Vec::new()
+        };
         super::super::menu::install(hwnd);
         let written = config::save(&new_settings);
         if written {
@@ -192,11 +210,15 @@ pub(crate) unsafe fn on_save(hwnd: HWND) {
         history::invalidate();
         super::super::keys_page::invalidate();
         super::super::stats::update_stats(hwnd);
-        if !hotkey_problems.is_empty() {
+        let problems: Vec<String> = hotkey_problems
+            .into_iter()
+            .chain(app_rule_problems)
+            .collect();
+        if !problems.is_empty() {
             super::super::dialog::msg_box(
                 hwnd,
                 s.title,
-                &hotkey_problems.join("\n\n"),
+                &problems.join("\n\n"),
                 MB_OK | MB_ICONWARNING,
             );
         }
