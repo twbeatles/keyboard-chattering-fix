@@ -162,7 +162,7 @@ pub(super) fn elevated_task() -> Option<String> {
             .and_then(|a| a.cast::<IExecAction>())
             .and_then(|a| {
                 let mut path = BSTR::new();
-                a.Path(&mut path).map(|_| path.to_string())
+                a.Path(&mut path).map(|_| path.display().to_string())
             })
             .unwrap_or_default();
         Ok(Some(exe))
