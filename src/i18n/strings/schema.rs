@@ -234,6 +234,12 @@ define_strings! {
         menu_pause_60,
         note_paused_until_fmt,
         pause_ended,
+        status_cleaning,
+        clean_remaining_fmt,
+        unsaved_close_confirm,
+        hotkeys_hint,
+        history_empty,
+        keys_empty,
     ],
     lists: [
         history_views,

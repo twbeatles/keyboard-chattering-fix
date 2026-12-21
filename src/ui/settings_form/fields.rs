@@ -81,22 +81,10 @@ pub(super) unsafe fn select(hwnd: HWND, id: i32, index: usize) {
     }
 }
 
-/// Show `init` in every field (startup).
+/// Show `init` in every field (startup, import).
 pub(crate) unsafe fn load_into_form(hwnd: HWND, init: &Settings) {
     unsafe {
-        set_field(hwnd, ID_EDIT_THRESHOLD, &init.threshold_ms.to_string());
-        set_field(hwnd, ID_EDIT_MIN_CHATTER, &init.min_chatter_ms.to_string());
-        set_field(hwnd, ID_EDIT_LOG_LIMIT, &init.log_limit.to_string());
-        set_field(
-            hwnd,
-            ID_EDIT_SOUND_FILE,
-            init.sound_file.as_deref().unwrap_or(""),
-        );
-        set_field(hwnd, ID_EDIT_DEFER, &init.release_defer_ms.to_string());
-        set_field(hwnd, ID_EDIT_AUTO_APPS, &init.auto_disable_apps);
-        set_field(hwnd, ID_EDIT_APP_PROFILES, &init.app_profiles);
-        set_field(hwnd, ID_EDIT_HOTKEY_TOGGLE, &init.hotkey_toggle);
-        set_field(hwnd, ID_EDIT_HOTKEY_CLEAN, &init.hotkey_cleaning);
+        load_saved_fields(hwnd, init);
         for id in [
             ID_EDIT_THRESHOLD,
             ID_EDIT_MIN_CHATTER,
@@ -112,33 +100,11 @@ pub(crate) unsafe fn load_into_form(hwnd: HWND, init: &Settings) {
                 );
             }
         }
-
+        // Applied at once (not by Save), so not part of a discard either.
         set_toggle(hwnd, ID_TOGGLE_ENABLE, init.enabled);
-        set_toggle(hwnd, ID_TOGGLE_SOUND, init.play_sound);
-        set_toggle(hwnd, ID_TOGGLE_AUTOSTART, config::autostart_enabled());
-        set_toggle(hwnd, ID_TOGGLE_MINIMIZE, init.minimize_on_launch);
-        set_toggle(hwnd, ID_TOGGLE_CLOSE_TO_TRAY, init.close_to_tray);
-        set_toggle(hwnd, ID_TOGGLE_AUTO_UPDATE, init.auto_check_update);
-        set_toggle(hwnd, ID_TOGGLE_EXCLUDE_INJECTED, init.exclude_injected);
-        set_toggle(hwnd, ID_TOGGLE_RECORD_ALL, init.record_all_keys);
         set_toggle(hwnd, ID_TOGGLE_MOUSE, init.filter_mouse);
         set_toggle(hwnd, ID_TOGGLE_WHEEL, init.filter_wheel);
         set_toggle(hwnd, ID_TOGGLE_REPEAT, init.repeat_cap);
-        set_toggle(
-            hwnd,
-            ID_TOGGLE_AUTO_FULLSCREEN,
-            init.auto_disable_fullscreen,
-        );
-
-        select(
-            hwnd,
-            ID_COMBO_MEASURE,
-            if init.measure_from == MeasureFrom::Press {
-                1
-            } else {
-                0
-            },
-        );
         select(hwnd, ID_COMBO_LANG, init.language.combo_index());
         // What is on disk now: the autosave only writes once this moves.
         *PERSISTED.lock().unwrap() = Some(LiveFingerprint {
@@ -147,6 +113,62 @@ pub(crate) unsafe fn load_into_form(hwnd: HWND, init: &Settings) {
             enabled: init.enabled,
         });
         DIRTY.store(false, Ordering::Relaxed);
+        set_text(hwnd, ID_SAVE_STATUS, "");
+    }
+}
+
+/// The fields the Save button applies (Settings and Advanced tabs), shown
+/// as `saved` has them: startup, and throwing away unsaved edits.
+unsafe fn load_saved_fields(hwnd: HWND, saved: &Settings) {
+    unsafe {
+        set_field(hwnd, ID_EDIT_THRESHOLD, &saved.threshold_ms.to_string());
+        set_field(hwnd, ID_EDIT_MIN_CHATTER, &saved.min_chatter_ms.to_string());
+        set_field(hwnd, ID_EDIT_LOG_LIMIT, &saved.log_limit.to_string());
+        set_field(
+            hwnd,
+            ID_EDIT_SOUND_FILE,
+            saved.sound_file.as_deref().unwrap_or(""),
+        );
+        set_field(hwnd, ID_EDIT_DEFER, &saved.release_defer_ms.to_string());
+        set_field(hwnd, ID_EDIT_AUTO_APPS, &saved.auto_disable_apps);
+        set_field(hwnd, ID_EDIT_APP_PROFILES, &saved.app_profiles);
+        set_field(hwnd, ID_EDIT_HOTKEY_TOGGLE, &saved.hotkey_toggle);
+        set_field(hwnd, ID_EDIT_HOTKEY_CLEAN, &saved.hotkey_cleaning);
+        set_toggle(hwnd, ID_TOGGLE_SOUND, saved.play_sound);
+        set_toggle(hwnd, ID_TOGGLE_AUTOSTART, config::autostart_enabled());
+        set_toggle(hwnd, ID_TOGGLE_MINIMIZE, saved.minimize_on_launch);
+        set_toggle(hwnd, ID_TOGGLE_CLOSE_TO_TRAY, saved.close_to_tray);
+        set_toggle(hwnd, ID_TOGGLE_AUTO_UPDATE, saved.auto_check_update);
+        set_toggle(hwnd, ID_TOGGLE_EXCLUDE_INJECTED, saved.exclude_injected);
+        set_toggle(hwnd, ID_TOGGLE_RECORD_ALL, saved.record_all_keys);
+        set_toggle(
+            hwnd,
+            ID_TOGGLE_AUTO_FULLSCREEN,
+            saved.auto_disable_fullscreen,
+        );
+        select(
+            hwnd,
+            ID_COMBO_MEASURE,
+            if saved.measure_from == MeasureFrom::Press {
+                1
+            } else {
+                0
+            },
+        );
+    }
+}
+
+/// Whether the Settings/Advanced form holds edits that Save has not applied.
+pub(crate) fn has_unsaved_changes() -> bool {
+    DIRTY.load(Ordering::Relaxed)
+}
+
+/// Throw away unsaved edits: the form shows the saved values again.
+pub(super) unsafe fn discard_changes(hwnd: HWND, saved: &Settings) {
+    unsafe {
+        load_saved_fields(hwnd, saved);
+        DIRTY.store(false, Ordering::Relaxed);
+        SAVED_TICKS.store(0, Ordering::Relaxed);
         set_text(hwnd, ID_SAVE_STATUS, "");
     }
 }

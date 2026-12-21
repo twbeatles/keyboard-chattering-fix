@@ -17,7 +17,10 @@ use super::super::{
     text::{combo_sel, get_text, refresh_footer, set_text},
     widgets::{get_toggle, set_toggle},
 };
-use super::fields::{DIRTY, SAVED_TICKS, SAVED_VISIBLE_TICKS, read_bounded_number, set_field};
+use super::fields::{
+    DIRTY, SAVED_TICKS, SAVED_VISIBLE_TICKS, discard_changes, has_unsaved_changes,
+    read_bounded_number, set_field,
+};
 use super::persist::{LiveFingerprint, PERSISTED, baseline_changed, save_base};
 use super::sound::apply_sound_async;
 use crate::{
@@ -221,6 +224,46 @@ pub(crate) unsafe fn on_save(hwnd: HWND) {
                 &problems.join("\n\n"),
                 MB_OK | MB_ICONWARNING,
             );
+        }
+    }
+}
+
+/// Before the window closes, hides, or the program exits: unsaved Settings
+/// and Advanced edits would silently vanish (or sit unapplied in a hidden
+/// window), so ask. Returns whether to go on; `false` = the user wants to
+/// keep editing.
+pub(crate) unsafe fn confirm_unsaved(hwnd: HWND) -> bool {
+    unsafe {
+        if !has_unsaved_changes() {
+            return true;
+        }
+        // From the tray the window may be hidden: show what is unsaved.
+        super::super::commands::show_window(hwnd);
+        if !matches!(
+            super::super::layout::current_page(),
+            super::super::layout::Page::Settings | super::super::layout::Page::Advanced
+        ) {
+            super::super::window::switch_page(hwnd, super::super::layout::Page::Settings);
+        }
+        let s = strings(current_lang());
+        match super::super::dialog::msg_box(
+            hwnd,
+            s.title,
+            s.unsaved_close_confirm,
+            MB_YESNOCANCEL | MB_ICONWARNING,
+        ) {
+            IDYES => {
+                on_save(hwnd);
+                true
+            }
+            IDNO => {
+                let saved = SAVED.get().map(|s| s.lock().unwrap().clone());
+                if let Some(saved) = saved {
+                    discard_changes(hwnd, &saved);
+                }
+                true
+            }
+            _ => false,
         }
     }
 }

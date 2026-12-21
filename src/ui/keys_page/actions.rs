@@ -16,7 +16,7 @@ use windows::Win32::{
 
 use super::super::{
     dialog::msg_box,
-    history::write_cell,
+    history::{empty_markup, write_cell},
     ids::*,
     keys::vk_name,
     paint::{ThemeColors, theme_is_dark},
@@ -541,6 +541,7 @@ pub(crate) unsafe fn on_notify(hwnd: HWND, lparam: LPARAM) -> Option<LRESULT> {
             return None;
         }
         match hdr.code {
+            LVN_GETEMPTYMARKUP => Some(empty_markup(lparam, strings(current_lang()).keys_empty)),
             LVN_GETDISPINFOW => {
                 let info = &mut *(lparam.0 as *mut NMLVDISPINFOW);
                 if (info.item.mask & LVIF_TEXT).0 != 0

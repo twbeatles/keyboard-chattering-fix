@@ -3,7 +3,7 @@
 
 use std::sync::{
     Mutex, OnceLock,
-    atomic::{AtomicU8, Ordering},
+    atomic::{AtomicBool, AtomicU8, Ordering},
 };
 
 use windows::{
@@ -22,7 +22,14 @@ use windows::{
 };
 
 use windows::{
-    Win32::UI::{Controls::SetWindowTheme, WindowsAndMessaging::GetDlgItem},
+    Win32::UI::{
+        Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
+        Controls::SetWindowTheme,
+        WindowsAndMessaging::{
+            GetDlgItem, SPI_GETHIGHCONTRAST, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+            SystemParametersInfoW,
+        },
+    },
     core::w,
 };
 
@@ -60,7 +67,51 @@ pub(crate) struct ThemeColors {
 }
 
 impl ThemeColors {
+    /// Colors for painting now: the Windows high-contrast palette while a
+    /// contrast theme is on (its colors are the user's, not ours to pick),
+    /// otherwise our own dark or light palette.
     pub(crate) fn new(is_dark: bool) -> Self {
+        if high_contrast() {
+            Self::system()
+        } else {
+            Self::palette(is_dark)
+        }
+    }
+
+    /// A contrast theme's system colors. Every text sits on the window color
+    /// in the window-text color (no gray text: contrast themes reserve it
+    /// for disabled items), and accents use the highlight pair.
+    fn system() -> Self {
+        let sys = |i: SYS_COLOR_INDEX| COLORREF(unsafe { GetSysColor(i) });
+        let (window, text) = (sys(COLOR_WINDOW), sys(COLOR_WINDOWTEXT));
+        let (highlight, on_highlight) = (sys(COLOR_HIGHLIGHT), sys(COLOR_HIGHLIGHTTEXT));
+        let link = sys(COLOR_HOTLIGHT);
+        Self {
+            bg: window,
+            card_bg: window,
+            card_border: text,
+            text_primary: text,
+            text_secondary: text,
+            accent: highlight,
+            accent_pressed: highlight,
+            on_accent: on_highlight,
+            status_active_bg: window,
+            status_active_fg: text,
+            status_paused_bg: window,
+            status_paused_fg: link,
+            warn: link,
+            edit_bg: window,
+            tab_track: window,
+            tab_selected: window,
+            button_bg: window,
+            button_pressed: highlight,
+            button_border: text,
+            toggle_off: text,
+        }
+    }
+
+    /// Our own palette (no contrast theme).
+    pub(crate) fn palette(is_dark: bool) -> Self {
         if is_dark {
             Self {
                 bg: rgb(32, 32, 32),
@@ -117,11 +168,36 @@ impl ThemeColors {
 /// (Previously every `WM_CTLCOLOR*` did a full open/query/close cycle
 /// per control, per paint.)
 static THEME_DARK: AtomicU8 = AtomicU8::new(2);
+/// Cached "a Windows contrast theme is on" flag, refreshed with the theme.
+static HIGH_CONTRAST: AtomicBool = AtomicBool::new(false);
 
 /// Re-read the system theme into the cache. Call on startup and on
 /// `WM_SETTINGCHANGE`; painting paths must use [`theme_is_dark`] instead.
 pub(crate) fn refresh_theme() {
+    HIGH_CONTRAST.store(read_high_contrast(), Ordering::Relaxed);
     THEME_DARK.store(read_system_dark_mode() as u8, Ordering::Relaxed);
+}
+
+/// Whether a Windows contrast theme is on (cached; see [`refresh_theme`]).
+pub(crate) fn high_contrast() -> bool {
+    HIGH_CONTRAST.load(Ordering::Relaxed)
+}
+
+fn read_high_contrast() -> bool {
+    let mut hc = HIGHCONTRASTW {
+        cbSize: std::mem::size_of::<HIGHCONTRASTW>() as u32,
+        ..Default::default()
+    };
+    unsafe {
+        SystemParametersInfoW(
+            SPI_GETHIGHCONTRAST,
+            hc.cbSize,
+            Some(&mut hc as *mut _ as *mut _),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+        .is_ok()
+            && hc.dwFlags.contains(HCF_HIGHCONTRASTON)
+    }
 }
 
 /// Cached background brushes for `WM_CTLCOLOR*` handlers, keyed by color.
@@ -165,15 +241,14 @@ pub(crate) unsafe fn clear_brush_cache() {
 }
 
 /// Cached system-theme lookup for paint paths: no registry I/O.
+///
+/// False while a contrast theme is on: native controls then keep their
+/// default (contrast-aware) theme instead of our dark-mode skin.
 pub(crate) fn theme_is_dark() -> bool {
-    match THEME_DARK.load(Ordering::Relaxed) {
-        0 => false,
-        1 => true,
-        _ => {
-            refresh_theme();
-            THEME_DARK.load(Ordering::Relaxed) == 1
-        }
+    if THEME_DARK.load(Ordering::Relaxed) == 2 {
+        refresh_theme();
     }
+    !high_contrast() && THEME_DARK.load(Ordering::Relaxed) == 1
 }
 
 fn read_system_dark_mode() -> bool {
@@ -407,8 +482,8 @@ mod tests {
 
     #[test]
     fn dark_and_light_themes_differ() {
-        let dark = ThemeColors::new(true);
-        let light = ThemeColors::new(false);
+        let dark = ThemeColors::palette(true);
+        let light = ThemeColors::palette(false);
         assert_ne!(dark.bg.0, light.bg.0);
         assert_ne!(dark.text_primary.0, light.text_primary.0);
         assert_ne!(dark.accent.0, light.accent.0);
@@ -416,10 +491,31 @@ mod tests {
 
     #[test]
     fn cached_theme_matches_registry_read() {
-        // The cache must never disagree with the underlying registry value.
+        // The cache must never disagree with the underlying registry value
+        // (a contrast theme overrides it: native controls keep their default).
         refresh_theme();
-        assert_eq!(theme_is_dark(), read_system_dark_mode());
+        let expected = read_system_dark_mode() && !read_high_contrast();
+        assert_eq!(theme_is_dark(), expected);
         // A second lookup hits the cache and returns the same answer.
-        assert_eq!(theme_is_dark(), read_system_dark_mode());
+        assert_eq!(theme_is_dark(), expected);
+    }
+
+    #[test]
+    fn contrast_palette_keeps_text_readable_on_every_surface() {
+        // Whatever contrast theme is active, every surface is the window
+        // color and every text the window-text color (no gray-on-gray).
+        let c = ThemeColors::system();
+        for surface in [
+            c.bg,
+            c.card_bg,
+            c.edit_bg,
+            c.tab_track,
+            c.tab_selected,
+            c.button_bg,
+        ] {
+            assert_eq!(surface.0, c.bg.0);
+        }
+        assert_eq!(c.text_secondary.0, c.text_primary.0);
+        assert_eq!(c.status_active_fg.0, c.text_primary.0);
     }
 }

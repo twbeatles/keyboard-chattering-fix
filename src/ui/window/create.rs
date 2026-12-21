@@ -21,8 +21,8 @@ use super::super::{
     ids::*,
     keys_page,
     layout::{
-        CLIENT_H, CLIENT_W, Kind, Page, SPECS, current_page, is_visible, sc, set_current_page,
-        set_dpi, showing_cleaning,
+        CLIENT_H, CLIENT_W, Kind, Page, SPECS, current_page, fit_layout_dpi, is_visible, sc,
+        set_current_page, set_dpi, showing_cleaning,
     },
     paint::font_for,
 };
@@ -125,7 +125,7 @@ pub(crate) unsafe fn apply_visibility(hwnd: HWND) {
     }
 }
 
-pub(super) unsafe fn switch_page(hwnd: HWND, page: Page) {
+pub(crate) unsafe fn switch_page(hwnd: HWND, page: Page) {
     unsafe {
         if page == current_page() {
             return;
@@ -151,7 +151,30 @@ pub(crate) unsafe fn create_window(hinstance: HINSTANCE, init: &Settings) -> HWN
             dwICC: ICC_LISTVIEW_CLASSES,
         };
         let _ = InitCommonControlsEx(&icc);
-        set_dpi(system_dpi());
+        let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
+        // Caption, menu bar and borders (system DPI); then shrink the layout
+        // if the window would not fit the work area (no scrolling here).
+        let mut frame = RECT::default();
+        let _ = AdjustWindowRectEx(&mut frame, style, true, WINDOW_EX_STYLE::default());
+        let mut work = RECT::default();
+        let have_work = SystemParametersInfoW(
+            SPI_GETWORKAREA,
+            0,
+            Some(&mut work as *mut RECT as *mut _),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+        .is_ok();
+        let dpi = system_dpi();
+        set_dpi(if have_work {
+            fit_layout_dpi(
+                dpi,
+                (CLIENT_W, CLIENT_H),
+                (frame.right - frame.left, frame.bottom - frame.top),
+                (work.right - work.left, work.bottom - work.top),
+            )
+        } else {
+            dpi
+        });
 
         let class = w!("KeyboardChatteringFixMain");
         // MAKEINTRESOURCE(1): see add_tray for why the lint is suppressed here.
@@ -174,7 +197,6 @@ pub(crate) unsafe fn create_window(hinstance: HINSTANCE, init: &Settings) -> HWN
         // Outer size from the logical client size, including the menu bar.
         // WS_CLIPCHILDREN: the double-buffered BitBlt in WM_PAINT must never
         // paint over child controls that already drew themselves.
-        let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
         let mut outer = RECT {
             left: 0,
             top: 0,
@@ -198,6 +220,7 @@ pub(crate) unsafe fn create_window(hinstance: HINSTANCE, init: &Settings) -> HWN
             Some(init as *const Settings as *const _),
         )
         .unwrap_or_default();
+        keep_inside_work_area(hwnd);
 
         if !icon.is_invalid() {
             let _ = SendMessageW(
@@ -218,9 +241,77 @@ pub(crate) unsafe fn create_window(hinstance: HINSTANCE, init: &Settings) -> HWN
     }
 }
 
+/// Move the (still hidden) window so it lies inside its monitor's work
+/// area: the default position may push the bottom under the taskbar.
+unsafe fn keep_inside_work_area(hwnd: HWND) {
+    unsafe {
+        let mut rc = RECT::default();
+        if GetWindowRect(hwnd, &mut rc).is_err() {
+            return;
+        }
+        let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+            return;
+        }
+        let (x, y) = clamp_into(rc, info.rcWork);
+        if (x, y) != (rc.left, rc.top) {
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                x,
+                y,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+    }
+}
+
+/// Top-left that keeps `rc` inside `work` where it fits (the top-left
+/// corner wins when it does not: the caption must stay reachable).
+pub(super) fn clamp_into(rc: RECT, work: RECT) -> (i32, i32) {
+    let (w, h) = (rc.right - rc.left, rc.bottom - rc.top);
+    let x = rc.left.min(work.right - w).max(work.left);
+    let y = rc.top.min(work.bottom - h).max(work.top);
+    (x, y)
+}
+
 pub(crate) unsafe fn show_initial(hwnd: HWND, minimized: bool) {
     unsafe {
         let _ = ShowWindow(hwnd, if minimized { SW_HIDE } else { SW_SHOW });
         let _ = UpdateWindow(hwnd);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn r(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
+        RECT {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
+
+    #[test]
+    fn window_is_pulled_back_above_the_taskbar() {
+        let work = r(0, 0, 1366, 728);
+        // Default position leaves the bottom under the taskbar: move up.
+        assert_eq!(clamp_into(r(100, 60, 600, 760), work), (100, 28));
+        // Already inside: unchanged.
+        assert_eq!(clamp_into(r(10, 10, 510, 700), work), (10, 10));
+        // Off the right edge of a second monitor's work area.
+        let work2 = r(1920, 0, 3840, 1040);
+        assert_eq!(clamp_into(r(3600, 0, 4100, 800), work2), (3340, 0));
+        // Taller than the work area: the caption stays on screen.
+        assert_eq!(clamp_into(r(0, 50, 500, 1000), work), (0, 0));
     }
 }

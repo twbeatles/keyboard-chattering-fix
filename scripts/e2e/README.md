@@ -11,6 +11,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\e2e\features_e2e.ps1
 powershell -ExecutionPolicy Bypass -File .\scripts\e2e\update_swap_e2e.ps1
 powershell -ExecutionPolicy Bypass -File .\scripts\e2e\update_swap_e2e.ps1 -InPlace
 powershell -ExecutionPolicy Bypass -File .\scripts\e2e\language_e2e.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\e2e\ui_e2e.ps1
 # Current app against a helper users already have installed:
 gh release download v0.2.0 -p kcfix-updater.exe -D $env:TEMP\kcfix_old_helper
 powershell -ExecutionPolicy Bypass -File .\scripts\e2e\update_swap_e2e.ps1 -HelperExe $env:TEMP\kcfix_old_helper\kcfix-updater.exe
@@ -21,6 +22,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\e2e\update_swap_e2e.ps1 -Help
 | `hook_session_e2e.ps1` | Synthesized F24 chatter is blocked by the real hook; filtering keeps working while the UI thread is **suspended** (hook on its own thread); `WM_ENDSESSION` persists counters before a no-`WM_DESTROY` kill; an external `key.41` edit survives that save. `-AppExe` runs it against another build (an older commit fails the stall and persistence checks). |
 | `features_e2e.ps1` | Release delay: a bounce while F24 is held never shows it released, and the held-back release is sent afterwards; mouse X2 chatter over the app window is blocked; wheel reversal chatter (vertical + horizontal, `stat.0A` 6/2) is blocked while same-direction scrolling passes; `Ctrl+Alt+F23` toggles protection; `--toggle` / `--pause-15` / `--resume` drive the running instance with no second copy; a listed app in front (Character Map, skipped when absent) pauses protection with a Home note and resumes after; counters persisted on session end; a second isolated run proves the per-app window (`charmap.exe=100` over a 20 ms global, `stat.87` 3/2). Moves the mouse over the app window for a moment; sends wheel ticks. |
 | `language_e2e.ps1` | `sLanguage` ko/en/ja/auto/legacy/unknown values show the right language in the real window; automatic follows Windows (Korean on a Korean system, Japanese on a Japanese one, English otherwise — other systems simulated with `KCFIX_LOCALE`); picker changes retranslate at once and are saved; a save without a stored choice writes `sLanguage=auto`. |
+| `ui_e2e.ps1` | Window messages only (no global input, safe to keep typing): the window lies inside its monitor's work area; the hotkey field records F13, ignores a plain letter, and marks the form unsaved; closing with unsaved edits asks (Cancel keeps window and edit, No discards the edit and hides to the tray, nothing saved); cleaning mode shows the countdown and the "Cleaning" badge, both cleared when it ends. |
 | `update_swap_e2e.ps1` | Two consecutive swaps with the real helper: hash re-check, rename, relaunch + readiness handshake, no `.exe.old`/staging leftovers, and `--check-helper` still accepting the helper that stays in place. `-HelperExe` tests a published helper; `-InPlace` runs the administrator layout (installed helper, replacement beside the app). |
 
 CI에서는 Actions → **e2e** → Run workflow(수동 전용, `.github/workflows/e2e.yml`)가

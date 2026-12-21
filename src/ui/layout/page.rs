@@ -53,6 +53,29 @@ impl Page {
     pub(crate) fn from_tab_id(id: i32) -> Option<Page> {
         Page::ALL.into_iter().find(|p| p.tab_id() == id)
     }
+
+    /// The pages in the order their tabs appear, left to right.
+    pub(crate) const SCREEN_ORDER: [Page; 5] = [
+        Page::Home,
+        Page::History,
+        Page::Keys,
+        Page::Settings,
+        Page::Advanced,
+    ];
+
+    /// The next (or previous) tab on screen, wrapping around.
+    pub(crate) fn cycle(self, forward: bool) -> Page {
+        let n = Self::SCREEN_ORDER.len();
+        let i = Self::SCREEN_ORDER
+            .iter()
+            .position(|&p| p == self)
+            .unwrap_or(0);
+        Self::SCREEN_ORDER[if forward {
+            (i + 1) % n
+        } else {
+            (i + n - 1) % n
+        }]
+    }
 }
 
 // Visibility scopes (bit set). A control is shown when the current page's

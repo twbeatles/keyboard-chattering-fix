@@ -578,7 +578,7 @@ dependencies = [
 
 [[package]]
 name = "kcfix-updater"
-version = "0.3.11"
+version = "0.3.12"
 dependencies = [
  "clap",
  "hex",
@@ -592,7 +592,7 @@ dependencies = [
 
 [[package]]
 name = "keyboard-chattering-fix"
-version = "0.3.11"
+version = "0.3.12"
 dependencies = [
  "base64",
  "ed25519-dalek",

@@ -42,6 +42,8 @@ pub(crate) const ID_HOME_NOTE: i32 = 216;
 pub(crate) const ID_CLEAN_TITLE: i32 = 250;
 pub(crate) const ID_CLEAN_BODY: i32 = 251;
 pub(crate) const ID_BTN_CLEAN_END: i32 = 252;
+/// Time left before cleaning mode ends by itself.
+pub(crate) const ID_CLEAN_REMAIN: i32 = 253;
 
 // History.
 pub(crate) const ID_HIST_VIEW: i32 = 300;
@@ -95,6 +97,7 @@ pub(crate) const ID_EDIT_HOTKEY_TOGGLE: i32 = 519;
 pub(crate) const ID_EDIT_HOTKEY_CLEAN: i32 = 520;
 pub(crate) const ID_LABEL_HOTKEY_TOGGLE: i32 = 521;
 pub(crate) const ID_LABEL_HOTKEY_CLEAN: i32 = 522;
+pub(crate) const ID_HOTKEYS_HINT: i32 = 523;
 
 // Save row (Settings + Advanced).
 pub(crate) const ID_BTN_SAVE: i32 = 600;

@@ -12,7 +12,7 @@ use super::kinds::{Kind, Spec};
 use super::page::{CLEANING, CLIENT_H, CLIENT_W, Page};
 use super::query::{cards, is_visible, spec};
 use super::specs::{SPECS, TAB_TRACK};
-use super::state::{sc, set_dpi};
+use super::state::{MIN_LAYOUT_DPI, fit_layout_dpi, sc, set_dpi};
 use crate::i18n::{Language, strings};
 
 #[test]
@@ -158,4 +158,45 @@ fn scaling_rounds_to_nearest_pixel() {
     assert_eq!(sc(10), 13);
     set_dpi(96);
     assert_eq!(sc(17), 17);
+}
+
+#[test]
+fn window_shrinks_to_fit_short_work_areas() {
+    // Frame of a captioned window with a menu bar at 100 % / 150 %.
+    let (frame96, frame144) = ((16, 59), (22, 82));
+    let client = (CLIENT_W, CLIENT_H);
+    // 1920×1080 at 100 %: plenty of room, the system DPI stands.
+    assert_eq!(fit_layout_dpi(96, client, frame96, (1920, 1032)), 96);
+    // 1366×768 at 100 % (taskbar 40 px): 742 + 59 > 728, so shrink.
+    let dpi = fit_layout_dpi(96, client, frame96, (1366, 728));
+    assert!(dpi < 96);
+    assert!(CLIENT_H * dpi / 96 + frame96.1 <= 728, "{dpi}");
+    // 1920×1080 at 150 % (work area 1032 px): 1113 + 82 would not fit.
+    let dpi = fit_layout_dpi(144, client, frame144, (1920, 1032));
+    assert!((96..144).contains(&dpi), "{dpi}");
+    assert!(CLIENT_H * dpi / 96 + frame144.1 <= 1032, "{dpi}");
+    // Never below the readable minimum, even on an absurd screen.
+    assert_eq!(
+        fit_layout_dpi(96, client, frame96, (800, 300)),
+        MIN_LAYOUT_DPI
+    );
+    // Narrow screens shrink by width too.
+    assert!(fit_layout_dpi(144, client, frame144, (600, 2000)) < 144);
+}
+
+#[test]
+fn tab_cycling_follows_the_tabs_on_screen() {
+    // SCREEN_ORDER must match the tab buttons' left-to-right placement.
+    let mut by_x: Vec<(i32, Page)> = Page::ALL
+        .iter()
+        .map(|&p| (spec(p.tab_id()).unwrap().rect.0, p))
+        .collect();
+    by_x.sort_by_key(|(x, _)| *x);
+    let on_screen: Vec<Page> = by_x.into_iter().map(|(_, p)| p).collect();
+    assert_eq!(on_screen, Page::SCREEN_ORDER.to_vec());
+    assert_eq!(Page::Home.cycle(true), Page::History);
+    assert_eq!(Page::History.cycle(true), Page::Keys);
+    assert_eq!(Page::Advanced.cycle(true), Page::Home);
+    assert_eq!(Page::Home.cycle(false), Page::Advanced);
+    assert_eq!(Page::Settings.cycle(false), Page::Keys);
 }

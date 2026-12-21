@@ -67,7 +67,8 @@ pub(crate) unsafe fn update_stats(hwnd: HWND) {
             super::super::window::apply_visibility(hwnd);
         }
         if changed.status {
-            set_protection_on(rendered.active);
+            // Cleaning blocks every key: not the green "protected" look.
+            set_protection_on(rendered.active && !rendered.cleaning);
             set_toggle(hwnd, ID_TOGGLE_ENABLE, rendered.enabled);
             set_text(hwnd, ID_PILL, &rendered.badge);
             if let Ok(pill) = GetDlgItem(Some(hwnd), ID_PILL) {

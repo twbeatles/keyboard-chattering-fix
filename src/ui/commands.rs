@@ -128,7 +128,41 @@ pub(crate) unsafe fn set_cleaning(hwnd: HWND, on: bool) {
         if on {
             show_window(hwnd);
         }
+        show_cleaning_remaining(hwnd, on.then_some(Duration::ZERO));
         update_stats(hwnd);
+    }
+}
+
+/// Time left in cleaning mode as `m:ss` (seconds rounded up, so it never
+/// reads `0:00` while input is still blocked); `None` without a limit.
+pub(crate) fn cleaning_remaining(elapsed: Duration, limit_min: u64) -> Option<String> {
+    if limit_min == 0 {
+        return None;
+    }
+    let left = Duration::from_secs(limit_min * 60).saturating_sub(elapsed);
+    let secs = left.as_millis().div_ceil(1000) as u64;
+    Some(format!("{}:{:02}", secs / 60, secs % 60))
+}
+
+/// Last text of the cleaning countdown, so the 500 ms tick only touches the
+/// control when the shown second changes.
+static CLEANING_REMAIN_SHOWN: Mutex<String> = Mutex::new(String::new());
+
+/// Show how long cleaning mode still runs (`elapsed` `None` = not cleaning).
+unsafe fn show_cleaning_remaining(hwnd: HWND, elapsed: Option<Duration>) {
+    unsafe {
+        let limit = SAVED
+            .get()
+            .map_or(5, |s| s.lock().unwrap().cleaning_timeout_min);
+        let text = elapsed
+            .and_then(|e| cleaning_remaining(e, limit))
+            .map(|left| fill(strings(current_lang()).clean_remaining_fmt, &[&left]))
+            .unwrap_or_default();
+        let mut shown = CLEANING_REMAIN_SHOWN.lock().unwrap();
+        if *shown != text {
+            super::text::set_text(hwnd, ID_CLEAN_REMAIN, &text);
+            *shown = text;
+        }
     }
 }
 
@@ -233,6 +267,7 @@ pub(crate) unsafe fn cleaning_tick(hwnd: HWND) {
         if !active {
             // Ended with Enter or the button.
             *CLEANING_SINCE.lock().unwrap() = None;
+            show_cleaning_remaining(hwnd, None);
             return;
         }
         let limit = super::state::SAVED
@@ -241,6 +276,8 @@ pub(crate) unsafe fn cleaning_tick(hwnd: HWND) {
         if cleaning_expired(since.elapsed(), limit) {
             set_cleaning(hwnd, false);
             tray::balloon(hwnd, strings(current_lang()).cleaning_auto_ended);
+        } else {
+            show_cleaning_remaining(hwnd, Some(since.elapsed()));
         }
     }
 }
@@ -274,7 +311,8 @@ pub(crate) unsafe fn run(hwnd: HWND, cmd: usize) {
         let s = strings(current_lang());
         match cmd {
             MENU_SHOW => show_window(hwnd),
-            MENU_HIDE => hide_to_tray(hwnd),
+            // Unsaved Settings edits are asked about first (keep editing = stay).
+            MENU_HIDE if super::settings_form::confirm_unsaved(hwnd) => hide_to_tray(hwnd),
             // While paused for a set time, the toggle (pill, hotkey, menu)
             // resumes instead of switching protection off.
             MENU_TOGGLE => {
@@ -336,7 +374,7 @@ pub(crate) unsafe fn run(hwnd: HWND, cmd: usize) {
             MENU_COMPARE_FINISH => keys_page::compare_finish(hwnd),
             MENU_RUN_ELEVATED => elevation::relaunch_elevated(hwnd),
             MENU_ELEVATED_AUTOSTART => elevation::toggle_task(hwnd),
-            MENU_EXIT => {
+            MENU_EXIT if super::settings_form::confirm_unsaved(hwnd) => {
                 let _ = DestroyWindow(hwnd);
             }
             _ => {}
@@ -353,6 +391,31 @@ mod tests {
         assert_eq!(clock_after(14 * 60 + 5, 15), "14:20");
         assert_eq!(clock_after(23 * 60 + 50, 60), "00:50");
         assert_eq!(clock_after(0, 0), "00:00");
+    }
+
+    #[test]
+    fn cleaning_countdown_rounds_up_and_needs_a_limit() {
+        assert_eq!(
+            cleaning_remaining(Duration::ZERO, 5).as_deref(),
+            Some("5:00")
+        );
+        assert_eq!(
+            cleaning_remaining(Duration::from_millis(1), 5).as_deref(),
+            Some("5:00")
+        );
+        assert_eq!(
+            cleaning_remaining(Duration::from_secs(61), 5).as_deref(),
+            Some("3:59")
+        );
+        assert_eq!(
+            cleaning_remaining(Duration::from_millis(299_500), 5).as_deref(),
+            Some("0:01")
+        );
+        assert_eq!(
+            cleaning_remaining(Duration::from_secs(900), 5).as_deref(),
+            Some("0:00")
+        );
+        assert_eq!(cleaning_remaining(Duration::ZERO, 0), None);
     }
 
     #[test]

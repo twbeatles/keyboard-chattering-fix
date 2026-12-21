@@ -43,7 +43,9 @@ pub(crate) fn render_stats(s: &Strings, snap: &StatsSnapshot) -> RenderedStats {
         enabled: snap.enabled,
         active: protecting && !paused,
         paused,
-        badge: (if paused {
+        badge: (if snap.cleaning_mode {
+            s.status_cleaning
+        } else if paused {
             s.status_paused
         } else if protecting {
             s.status_on

@@ -35,7 +35,7 @@ pub(super) static KO: Strings = Strings {
     home_tip: "팁: 작업 표시줄의 트레이 아이콘을 우클릭하면 보호를 잠시 끄거나 청소 모드를 바로 시작할 수 있어요.",
 
     clean_title: "키보드 청소 모드",
-    clean_body: "지금은 모든 키 입력을 막고 있어요. 안심하고 키보드를 닦으세요.\n끝내려면 Enter 키나 아래 버튼을 누르세요. 잊어도 몇 분 뒤 자동으로 끝나요.",
+    clean_body: "지금은 모든 키 입력을 막고 있어요. 안심하고 키보드를 닦으세요.\n끝내려면 Enter 키나 아래 버튼을 누르세요.",
     clean_end_btn: "청소 끝내기",
 
     history_views: &["막은 입력만", "모든 입력", "키별 통계"],
@@ -94,7 +94,7 @@ pub(super) static KO: Strings = Strings {
 
     filter_mouse: "마우스 버튼도 막기 (클릭이 두 번 되는 문제)",
     filter_wheel: "마우스 휠 튐도 막기 (스크롤이 반대 방향으로 잠깐 튀는 문제)",
-    mouse_hint: "버튼은 위 기준으로 막아요. 더블클릭이 안 되면 낮추세요. 버튼별 기준은 아래에서(0 = 안 거름), 휠은 80ms(키 0A).",
+    mouse_hint: "더블클릭이 안 되면 기준을 낮추세요. 버튼마다 다르게 하려면 아래 키 목록에서 Mouse Left 등을 골라 정해요(0 = 안 거름).",
     card_keys: "키별 차단 기준",
     col_reco: "권장",
     key_set_btn: "적용",
@@ -163,7 +163,7 @@ pub(super) static KO: Strings = Strings {
     update_busy: "이미 업데이트를 확인하고 있습니다.",
     auto_apps_label: "제외할 프로그램",
     auto_apps_cue: "예: game.exe; obs64.exe",
-    card_auto_pause: "자동 일시 중지",
+    card_auto_pause: "프로그램별 규칙",
     auto_fullscreen: "전체 화면 앱(게임 등)이 앞에 있으면 잠시 멈추기",
     defer_label: "떼기 확인 시간",
     defer_unit: "ms (0 = 끔, 보통 20~40)",
@@ -222,4 +222,10 @@ pub(super) static KO: Strings = Strings {
     menu_pause_60: "1시간 동안",
     note_paused_until_fmt: "{}까지 채터링 막기를 잠시 멈췄어요. 상태 표시를 누르거나 트레이 메뉴에서 바로 다시 켤 수 있어요.",
     pause_ended: "잠시 멈춤이 끝나 채터링 막기를 다시 켰어요.",
+    status_cleaning: "◆ 청소 중",
+    clean_remaining_fmt: "{} 뒤 자동으로 끝나요",
+    unsaved_close_confirm: "저장하지 않은 설정 변경이 있어요. 저장할까요?\n\n예: 저장하고 계속\n아니요: 변경을 버리고 계속\n취소: 돌아가서 편집",
+    hotkeys_hint: "칸을 누른 뒤 쓰려는 키 조합을 그대로 누르세요. Backspace로 지워요.",
+    history_empty: "표시할 기록이 없어요.",
+    keys_empty: "아직 잰 입력이 없어요. 평소처럼 타자를 치면 여기에 키가 나타나요.",
 };

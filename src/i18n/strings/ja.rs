@@ -35,7 +35,7 @@ pub(super) static JA: Strings = Strings {
     home_tip: "ヒント: トレイ アイコンを右クリックすると、このウィンドウを開かずに保護の一時停止や掃除モードを開始できます。",
 
     clean_title: "キーボード掃除モード",
-    clean_body: "すべてのキー入力をブロックしているので、安心してキーボードを拭いてください。\nEnterキーか下のボタンで終了します。忘れても数分で自動的に終わります。",
+    clean_body: "すべてのキー入力をブロックしているので、安心してキーボードを拭いてください。\nEnterキーか下のボタンで終了します。",
     clean_end_btn: "クリーニング終了",
 
     history_views: &["ブロックのみ", "すべての入力", "キー別集計"],
@@ -94,7 +94,7 @@ pub(super) static JA: Strings = Strings {
 
     filter_mouse: "マウスボタンもブロックする（二重クリック）",
     filter_wheel: "ホイールの逆転もブロックする",
-    mouse_hint: "ボタンは上の基準を使います。ダブルクリックできなければ下げてください。個別は下で設定(0=除外)。ホイールは80ms(キー0A)。",
+    mouse_hint: "ダブルクリックできなければ基準を下げてください。ボタンごとに変えるには下のキー一覧で Mouse Left などを選びます(0=除外)。",
     card_keys: "キー別ブロック基準",
     col_reco: "推奨",
     key_set_btn: "適用",
@@ -159,7 +159,7 @@ pub(super) static JA: Strings = Strings {
     update_busy: "既に更新を確認中です。",
     auto_apps_label: "除外するアプリ",
     auto_apps_cue: "例: game.exe; obs64.exe",
-    card_auto_pause: "自動一時停止",
+    card_auto_pause: "アプリ別のルール",
     auto_fullscreen: "全画面アプリが前面の間は一時停止",
     defer_label: "リリース確認時間",
     defer_unit: "ms (0 = オフ、通常 20～40)",
@@ -218,4 +218,10 @@ pub(super) static JA: Strings = Strings {
     menu_pause_60: "1時間",
     note_paused_until_fmt: "{}までチャタリング防止を一時停止しています。状態表示をクリックするか、トレイメニューですぐに再開できます。",
     pause_ended: "一時停止が終わり、チャタリング防止を再開しました。",
+    status_cleaning: "◆ 掃除中",
+    clean_remaining_fmt: "{}後に自動で終了します",
+    unsaved_close_confirm: "保存していない設定の変更があります。保存しますか？\n\nはい: 保存して続ける\nいいえ: 変更を破棄して続ける\nキャンセル: 戻って編集を続ける",
+    hotkeys_hint: "欄をクリックして、使いたいキーの組み合わせをそのまま押してください。Backspaceで消去します。",
+    history_empty: "表示する記録はまだありません。",
+    keys_empty: "まだ入力を測っていません。普段どおりに入力するとここにキーが表示されます。",
 };

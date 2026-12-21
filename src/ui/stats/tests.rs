@@ -143,7 +143,9 @@ fn render_cleaning_mode_and_paused_badge() {
     let r = render_stats(strings(Language::En), &snap);
     assert!(r.cleaning);
     assert!(!r.enabled);
-    assert_eq!(r.badge, "○ Protection off");
+    // Every key is blocked while cleaning, whatever the switch says: the
+    // badge must say so instead of "Protection off".
+    assert_eq!(r.badge, "◆ Cleaning");
 }
 
 #[test]
@@ -197,9 +199,9 @@ fn diff_flags_only_the_changed_control() {
 }
 
 #[test]
-fn cleaning_toggle_changes_no_text() {
+fn cleaning_toggle_changes_only_the_badge() {
     // Entering cleaning mode swaps the page (compared against what the
-    // window shows), but must not rewrite any statistics text.
+    // window shows) and the badge, but must not rewrite any statistics text.
     let prev = render_stats(strings(Language::Ko), &idle_snapshot());
     let snap = StatsSnapshot {
         cleaning_mode: true,
@@ -207,7 +209,13 @@ fn cleaning_toggle_changes_no_text() {
     };
     let next = render_stats(strings(Language::Ko), &snap);
     assert!(next.cleaning && !prev.cleaning);
-    assert_eq!(diff_stats(&prev, &next), StatsChanges::default());
+    assert_eq!(
+        diff_stats(&prev, &next),
+        StatsChanges {
+            status: true,
+            ..StatsChanges::default()
+        }
+    );
 }
 
 #[test]

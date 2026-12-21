@@ -82,7 +82,8 @@ pub(super) unsafe extern "system" fn wndproc(
                     .or_else(|| keys_page::on_notify(hwnd, lparam))
                     .unwrap_or_else(|| DefWindowProcW(hwnd, msg, wparam, lparam))
             }
-            WM_SETTINGCHANGE => {
+            // A contrast theme switch also arrives as WM_SYSCOLORCHANGE.
+            WM_SETTINGCHANGE | WM_SYSCOLORCHANGE => {
                 apply_window_chrome(hwnd);
                 apply_control_themes(hwnd);
                 history::apply_theme(hwnd);
@@ -141,6 +142,9 @@ pub(super) unsafe extern "system" fn wndproc(
                 SessionReply::Ignore => LRESULT(0),
             },
             WM_CLOSE => {
+                if !settings_form::confirm_unsaved(hwnd) {
+                    return LRESULT(0);
+                }
                 let close_to_tray = SAVED
                     .get()
                     .map(|s| s.lock().unwrap().close_to_tray)

@@ -35,7 +35,7 @@ cargo check --workspace --all-targets
 # 전체 테스트 스위트는 CI(windows-ci)에서 실행
 ```
 
-릴리스 전 수동 E2E(실제 바이너리·GUI 기동, `cargo test` 밖. GitHub Actions의 `e2e` 워크플로로도 실행 가능): `scripts/e2e/README.md` — 훅·UI 정지·세션 종료 저장(`hook_session_e2e.ps1`), 떼기 확인·마우스·단축키·자동 일시 중지(`features_e2e.ps1`), 헬퍼 연속 교체(`update_swap_e2e.ps1`, 게시된 구 헬퍼는 `-HelperExe`). 릴리스 후 `bucket/`·`packaging/winget/` 해시 갱신(`docs/UPDATE.md`). 배포본의 헬퍼 상태는 `KeyboardChatteringFix.exe --check-helper`.
+릴리스 전 수동 E2E(실제 바이너리·GUI 기동, `cargo test` 밖. GitHub Actions의 `e2e` 워크플로로도 실행 가능): `scripts/e2e/README.md` — 훅·UI 정지·세션 종료 저장(`hook_session_e2e.ps1`), 떼기 확인·마우스·단축키·자동 일시 중지(`features_e2e.ps1`), 창 크기 맞춤·단축키 캡처·미저장 확인·청소 남은 시간(`ui_e2e.ps1`, 창 메시지만 사용), 헬퍼 연속 교체(`update_swap_e2e.ps1`, 게시된 구 헬퍼는 `-HelperExe`). 릴리스 후 `bucket/`·`packaging/winget/` 해시 갱신(`docs/UPDATE.md`). 배포본의 헬퍼 상태는 `KeyboardChatteringFix.exe --check-helper`.
 
 ## 철칙
 
@@ -59,4 +59,5 @@ cargo check --workspace --all-targets
 - **Raw input(`RegisterRawInputDevices`) 등록 금지**: 키보드 raw input을 등록하면 앱 창이 전경일 때 LL 훅이 입력을 받지 못함(v0.3.0 개발 중 실측, `features_e2e`/창 표시 상태 프로브로 발견). 워치독이 raw input 대신 프로브를 쓰는 이유.
 - 단일 인스턴스 뮤텍스를 관리자 인스턴스가 쥐고 있으면 일반 권한의 `CreateMutexW`/`OpenMutexW`는 `ACCESS_DENIED` → "이미 실행 중"으로 취급해야 함(fail open 금지). 로그인 시 일반 `--autostart` 인스턴스는 표식이 있으면 관리자 인스턴스를 `ELEVATED_START_GRACE`(20초)까지 기다린 뒤 대체 실행하고 표식을 지움(관리자 작업이 늦게 떠서 조용히 종료할 때 표식을 다시 세움). `--autostart`는 항상 트레이로 시작, `--after-pid` 대기는 30초(`app::bootstrap`).
 - 떼기 확인 재주입은 injector 스레드의 `send_retrying`이 `SendInput` 거부(보안 데스크톱) 시 100ms 간격 최대 30회 재시도. 종료 시 훅 스레드의 `send`는 1회만(대기 금지).
+- UI 사용성 장치(`docs/UX_AUDIT.md`): 창 생성 시 작업 영역보다 크면 레이아웃 DPI를 줄임(`layout::fit_layout_dpi`, 최소 `MIN_LAYOUT_DPI` 72) + 작업 영역 안으로 이동(`create::clamp_into`). 고대비 테마면 `ThemeColors::new`가 시스템 색(`ThemeColors::system`)을 쓰고 `theme_is_dark()`는 false(네이티브 컨트롤은 기본 테마). [설정]·[고급]의 미저장 변경은 닫기·숨기기·종료 전에 `settings_form::confirm_unsaved`가 묻는다(아니요 = 저장값으로 되돌림, 즉시 적용 항목은 건드리지 않음). 단축키 칸은 서브클래스로 눌린 조합을 기록(`hotkeys::capture`, Tab·Enter·Esc·Alt+F4는 통과). Ctrl+Tab/PgUp/PgDn·Ctrl+S는 메시지 루프에서 `IsDialogMessageW` 전에 `window::pre_translate`.
 - 창 높이 742(논리). 설정·고급·키 탭 하단 카드는 저장 버튼(666)과 겹치지 않게 654 이하로(자동 일시 중지 카드 하단 648).

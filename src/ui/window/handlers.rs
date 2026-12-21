@@ -45,6 +45,7 @@ pub(super) unsafe fn on_create(hwnd: HWND, lparam: LPARAM) -> LRESULT {
 
         apply_window_chrome(hwnd);
         create_controls(hwnd, cs.hInstance);
+        hotkeys::install_capture(hwnd);
         history::init(hwnd);
         keys_page::init(hwnd);
         apply_control_themes(hwnd);

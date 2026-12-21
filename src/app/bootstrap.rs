@@ -173,6 +173,10 @@ pub(crate) fn run(settings: config::Settings) {
 
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            // Window shortcuts first (Ctrl+Tab would read as a plain Tab).
+            if crate::ui::pre_translate(hwnd, &msg) {
+                continue;
+            }
             // Dialog-style keyboard handling: Tab/Shift+Tab move between
             // controls, Space toggles, Enter in a field saves (IDOK).
             if IsDialogMessageW(hwnd, &msg).as_bool() {

@@ -452,6 +452,21 @@ pub(crate) unsafe fn write_cell(info: &mut NMLVDISPINFOW, text: &str) {
     }
 }
 
+/// Answer `LVN_GETEMPTYMARKUP`: the list draws `text` centered while it has
+/// no rows, so an empty list says why instead of showing bare columns.
+pub(crate) unsafe fn empty_markup(lparam: LPARAM, text: &str) -> LRESULT {
+    unsafe {
+        let info = &mut *(lparam.0 as *mut NMLVEMPTYMARKUP);
+        info.dwFlags = EMF_CENTERED;
+        let n = info.szMarkup.len() - 1;
+        for (i, unit) in text.encode_utf16().take(n).enumerate() {
+            info.szMarkup[i] = unit;
+        }
+        info.szMarkup[text.encode_utf16().count().min(n)] = 0;
+        LRESULT(1)
+    }
+}
+
 /// The key of the row double-clicked in the per-key summary, if that is
 /// what this `WM_NOTIFY` is.
 pub(crate) unsafe fn double_clicked_vk(lparam: LPARAM) -> Option<u8> {
@@ -477,6 +492,7 @@ pub(crate) unsafe fn on_notify(lparam: LPARAM) -> Option<LRESULT> {
             return None;
         }
         match hdr.code {
+            LVN_GETEMPTYMARKUP => Some(empty_markup(lparam, strings(current_lang()).history_empty)),
             LVN_GETDISPINFOW => {
                 let info = &mut *(lparam.0 as *mut NMLVDISPINFOW);
                 if (info.item.mask & LVIF_TEXT).0 != 0

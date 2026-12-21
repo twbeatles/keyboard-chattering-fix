@@ -35,7 +35,7 @@ pub(super) static EN: Strings = Strings {
     home_tip: "Tip: right-click the tray icon to pause protection or start cleaning mode without opening this window.",
 
     clean_title: "Keyboard cleaning mode",
-    clean_body: "All key presses are blocked so you can wipe the keyboard safely.\nPress Enter or the button below to finish; it also ends by itself after a few minutes.",
+    clean_body: "All key presses are blocked so you can wipe the keyboard safely.\nPress Enter or the button below to finish.",
     clean_end_btn: "Finish cleaning",
 
     history_views: &["Blocked only", "All input", "Per-key summary"],
@@ -94,7 +94,7 @@ pub(super) static EN: Strings = Strings {
 
     filter_mouse: "Also filter mouse buttons (clicks registering twice)",
     filter_wheel: "Also filter wheel reversals (scroll jumping back)",
-    mouse_hint: "Buttons use the window above; lower it if double-clicks fail. Set single buttons below (0 = off). Wheel: 80 ms (key 0A).",
+    mouse_hint: "Lower it if double-clicks fail. To set buttons separately, pick Mouse Left and so on in the key list below (0 = off).",
     card_keys: "Per-key windows",
     col_reco: "Suggested",
     key_set_btn: "Apply",
@@ -163,7 +163,7 @@ Keys set to 0 ms (not filtered) are left alone. Saved at once. The front app's w
     update_busy: "An update check is already in progress.",
     auto_apps_label: "Excluded apps",
     auto_apps_cue: "e.g. game.exe; obs64.exe",
-    card_auto_pause: "Auto pause",
+    card_auto_pause: "Per-app rules",
     auto_fullscreen: "Pause while a full-screen app (game etc.) is in front",
     defer_label: "Release delay",
     defer_unit: "ms (0 = off, typically 20–40)",
@@ -222,4 +222,10 @@ Keys set to 0 ms (not filtered) are left alone. Saved at once. The front app's w
     menu_pause_60: "1 hour",
     note_paused_until_fmt: "Chatter blocking is paused until {}. Click the status badge or use the tray menu to resume now.",
     pause_ended: "The pause is over: chatter blocking is back on.",
+    status_cleaning: "◆ Cleaning",
+    clean_remaining_fmt: "Ends by itself in {}",
+    unsaved_close_confirm: "You have settings changes that are not saved. Save them?\n\nYes: save and continue\nNo: discard the changes and continue\nCancel: go back and keep editing",
+    hotkeys_hint: "Click a box, then press the key combination you want. Backspace clears it.",
+    history_empty: "Nothing to show yet.",
+    keys_empty: "No presses measured yet. Type as usual and keys show up here.",
 };
