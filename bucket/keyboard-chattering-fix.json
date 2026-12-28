@@ -1,10 +1,10 @@
 {
-    "version": "0.3.12",
+    "version": "0.3.13",
     "description": "Keyboard and mouse-button chatter filter for Windows: stops keys and clicks from registering twice.",
     "homepage": "https://github.com/twbeatles/keyboard-chattering-fix",
     "license": "MIT",
-    "url": "https://github.com/twbeatles/keyboard-chattering-fix/releases/download/v0.3.12/KeyboardChatteringFix.zip",
-    "hash": "2039235d4eed0946264558ec27859c36cd6db6e9a1364f8353e570bc9ed1754f",
+    "url": "https://github.com/twbeatles/keyboard-chattering-fix/releases/download/v0.3.13/KeyboardChatteringFix.zip",
+    "hash": "99aa149c4a4ec44e97b2f2cd6169d49725e75b5e202fd0218b0220dd31349c45",
     "bin": "KeyboardChatteringFix.exe",
     "shortcuts": [
         [

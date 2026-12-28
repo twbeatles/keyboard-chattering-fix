@@ -113,4 +113,4 @@
 - Windows 대비 테마를 실제로 켠 화면(`KCFIX_THEME=contrast`로 그리기 경로만 확인).
 - 실제 스크린 리더(내레이터·NVDA)로 듣기. MSAA·UIA 값만 확인했다.
 - 툴팁의 모양(등록만 확인).
-- 나머지 E2E(`hook_session`·`features`·`language`·`update_swap`)는 개발 PC에서는 실행 중인 설치본과 충돌할 수 있어, GitHub Actions의 `e2e` 워크플로에서 실행한다. 훅·필터·업데이트 코드는 바꾸지 않았다.
+- 나머지 E2E(`hook_session`·`features`·`language`·`update_swap`)는 개발 PC에서는 실행 중인 설치본과 충돌할 수 있어, GitHub Actions의 `e2e` 워크플로에서 실행했고, v0.3.13 커밋(`c32ee79`)에서 `ui_e2e`를 포함한 전부가 원본 스크립트 그대로 통과했다. 훅·필터·업데이트 코드는 바꾸지 않았다.
