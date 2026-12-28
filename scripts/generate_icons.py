@@ -13,11 +13,7 @@ def create_keyboard_icon():
     shadow = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     s_draw = ImageDraw.Draw(shadow)
     # 키보드 본체 그림자
-    s_draw.rounded_rectangle(
-        [40, 96, 472, 424],
-        radius=48,
-        fill=(0, 0, 0, 110)
-    )
+    s_draw.rounded_rectangle([40, 96, 472, 424], radius=48, fill=(0, 0, 0, 110))
     shadow = shadow.filter(ImageFilter.GaussianBlur(16))
     img.alpha_composite(shadow)
 
@@ -27,21 +23,38 @@ def create_keyboard_icon():
     # Fluent Dark Slate / Deep Blue 테두리 및 바디
     body_box = [40, 88, 472, 416]
     body_radius = 48
-    draw.rounded_rectangle(body_box, radius=body_radius, fill=(30, 36, 52, 255), outline=(62, 74, 102, 255), width=6)
+    draw.rounded_rectangle(
+        body_box,
+        radius=body_radius,
+        fill=(30, 36, 52, 255),
+        outline=(62, 74, 102, 255),
+        width=6,
+    )
 
     # 섀시 상단 미세 하이라이트 라인
-    draw.rounded_rectangle([44, 92, 468, 412], radius=44, outline=(75, 90, 122, 100), width=3)
+    draw.rounded_rectangle(
+        [44, 92, 468, 412], radius=44, outline=(75, 90, 122, 100), width=3
+    )
 
     # 3. 키보드 내부 트레이/베벨 영역 (Darker recessed plate)
     plate_box = [62, 118, 450, 390]
-    draw.rounded_rectangle(plate_box, radius=28, fill=(18, 22, 32, 255), outline=(36, 44, 62, 255), width=4)
+    draw.rounded_rectangle(
+        plate_box, radius=28, fill=(18, 22, 32, 255), outline=(36, 44, 62, 255), width=4
+    )
 
     # 4. 키캡 색상 팔레트
     # 모던 기계식 키보드 테마:
     # 캡 윗면: 깨끗한 오프화이트 (#F4F7FC)
     # 캡 옆면(입체감): (#D0D7E5)
     # 액센트 키 (ESC, Enter): 모던 스카이블루 (#0078D4 / #38BDF8)
-    def draw_keycap(box, radius=12, fill_top=(245, 248, 252, 255), fill_side=(200, 210, 225, 255), is_accent=False, is_space=False):
+    def draw_keycap(
+        box,
+        radius=12,
+        fill_top=(245, 248, 252, 255),
+        fill_side=(200, 210, 225, 255),
+        is_accent=False,
+        is_space=False,
+    ):
         x1, y1, x2, y2 = box
         # 측면/바닥 입체감 (높이 8px)
         draw.rounded_rectangle([x1, y1 + 6, x2, y2], radius=radius, fill=fill_side)
@@ -49,58 +62,94 @@ def create_keyboard_icon():
         draw.rounded_rectangle([x1, y1, x2, y2 - 6], radius=radius, fill=fill_top)
         # 키캡 윗면 미세 광택 테두리
         if is_accent:
-            draw.rounded_rectangle([x1 + 1, y1 + 1, x2 - 1, y2 - 7], radius=radius - 1, outline=(140, 215, 255, 180), width=2)
+            draw.rounded_rectangle(
+                [x1 + 1, y1 + 1, x2 - 1, y2 - 7],
+                radius=radius - 1,
+                outline=(140, 215, 255, 180),
+                width=2,
+            )
         else:
-            draw.rounded_rectangle([x1 + 1, y1 + 1, x2 - 1, y2 - 7], radius=radius - 1, outline=(255, 255, 255, 200), width=2)
+            draw.rounded_rectangle(
+                [x1 + 1, y1 + 1, x2 - 1, y2 - 7],
+                radius=radius - 1,
+                outline=(255, 255, 255, 200),
+                width=2,
+            )
 
     # 행 1: 숫자열 느낌 (6개 키)
     r1_y1, r1_y2 = 138, 204
     keys_r1 = [
-        (80, 130),    # ESC / Accent Key
+        (80, 130),  # ESC / Accent Key
         (140, 190),
         (200, 250),
         (260, 310),
         (320, 370),
-        (380, 432),   # Backspace / Accent Key
+        (380, 432),  # Backspace / Accent Key
     ]
     for i, (k_x1, k_x2) in enumerate(keys_r1):
-        accent = (i == 0) # ESC 키는 액센트 블루
+        accent = i == 0  # ESC 키는 액센트 블루
         if accent:
-            draw_keycap([k_x1, r1_y1, k_x2, r1_y2], radius=14,
-                        fill_top=(0, 140, 240, 255), fill_side=(0, 100, 185, 255), is_accent=True)
-        elif i == 5: # Backspace
-            draw_keycap([k_x1, r1_y1, k_x2, r1_y2], radius=14,
-                        fill_top=(70, 80, 105, 255), fill_side=(45, 52, 70, 255))
+            draw_keycap(
+                [k_x1, r1_y1, k_x2, r1_y2],
+                radius=14,
+                fill_top=(0, 140, 240, 255),
+                fill_side=(0, 100, 185, 255),
+                is_accent=True,
+            )
+        elif i == 5:  # Backspace
+            draw_keycap(
+                [k_x1, r1_y1, k_x2, r1_y2],
+                radius=14,
+                fill_top=(70, 80, 105, 255),
+                fill_side=(45, 52, 70, 255),
+            )
         else:
             draw_keycap([k_x1, r1_y1, k_x2, r1_y2], radius=14)
 
     # 행 2: 문자열 (5개 키)
     r2_y1, r2_y2 = 218, 284
     keys_r2 = [
-        (80, 142),    # Tab / Mod
+        (80, 142),  # Tab / Mod
         (152, 212),
         (222, 282),
         (292, 352),
-        (362, 432),   # Enter / Return
+        (362, 432),  # Enter / Return
     ]
     for i, (k_x1, k_x2) in enumerate(keys_r2):
         if i == 0 or i == 4:
-            draw_keycap([k_x1, r2_y1, k_x2, r2_y2], radius=14,
-                        fill_top=(70, 80, 105, 255), fill_side=(45, 52, 70, 255))
+            draw_keycap(
+                [k_x1, r2_y1, k_x2, r2_y2],
+                radius=14,
+                fill_top=(70, 80, 105, 255),
+                fill_side=(45, 52, 70, 255),
+            )
         else:
             draw_keycap([k_x1, r2_y1, k_x2, r2_y2], radius=14)
 
     # 행 3: 하단열 (스페이스바 + 모디파이어)
     r3_y1, r3_y2 = 298, 364
     # 좌측 Ctrl/Alt
-    draw_keycap([80, r3_y1, 142, r3_y2], radius=14,
-                fill_top=(70, 80, 105, 255), fill_side=(45, 52, 70, 255))
+    draw_keycap(
+        [80, r3_y1, 142, r3_y2],
+        radius=14,
+        fill_top=(70, 80, 105, 255),
+        fill_side=(45, 52, 70, 255),
+    )
     # 길고 명확한 스페이스바! (키보드의 상징)
-    draw_keycap([154, r3_y1, 358, r3_y2], radius=14,
-                fill_top=(245, 248, 252, 255), fill_side=(200, 210, 225, 255), is_space=True)
+    draw_keycap(
+        [154, r3_y1, 358, r3_y2],
+        radius=14,
+        fill_top=(245, 248, 252, 255),
+        fill_side=(200, 210, 225, 255),
+        is_space=True,
+    )
     # 우측 Mod
-    draw_keycap([370, r3_y1, 432, r3_y2], radius=14,
-                fill_top=(70, 80, 105, 255), fill_side=(45, 52, 70, 255))
+    draw_keycap(
+        [370, r3_y1, 432, r3_y2],
+        radius=14,
+        fill_top=(70, 80, 105, 255),
+        fill_side=(45, 52, 70, 255),
+    )
 
     # 5. 우측 하단 채터링 픽스 쉴드/배지 (Chatter Fix Badge)
     # 원형 에메랄드/민트 녹색 배지에 선명한 흰색 체크마크 (Fix & Shield 상징)
@@ -111,9 +160,13 @@ def create_keyboard_icon():
     b_shadow = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     b_s_draw = ImageDraw.Draw(b_shadow)
     b_s_draw.ellipse(
-        [badge_center[0] - badge_radius, badge_center[1] - badge_radius + 6,
-         badge_center[0] + badge_radius, badge_center[1] + badge_radius + 6],
-        fill=(0, 0, 0, 140)
+        [
+            badge_center[0] - badge_radius,
+            badge_center[1] - badge_radius + 6,
+            badge_center[0] + badge_radius,
+            badge_center[1] + badge_radius + 6,
+        ],
+        fill=(0, 0, 0, 140),
     )
     b_shadow = b_shadow.filter(ImageFilter.GaussianBlur(10))
     img.alpha_composite(b_shadow)
@@ -122,19 +175,27 @@ def create_keyboard_icon():
 
     # 외곽 화이트/섀시 링
     draw.ellipse(
-        [badge_center[0] - badge_radius, badge_center[1] - badge_radius,
-         badge_center[0] + badge_radius, badge_center[1] + badge_radius],
-        fill=(16, 185, 129, 255), # Emerald Green (#10B981)
+        [
+            badge_center[0] - badge_radius,
+            badge_center[1] - badge_radius,
+            badge_center[0] + badge_radius,
+            badge_center[1] + badge_radius,
+        ],
+        fill=(16, 185, 129, 255),  # Emerald Green (#10B981)
         outline=(255, 255, 255, 255),
-        width=8
+        width=8,
     )
 
     # 배지 내부 그라데이션 광택 느낌 (상단 타원)
     draw.ellipse(
-        [badge_center[0] - badge_radius + 6, badge_center[1] - badge_radius + 6,
-         badge_center[0] + badge_radius - 6, badge_center[1] + badge_radius - 6],
+        [
+            badge_center[0] - badge_radius + 6,
+            badge_center[1] - badge_radius + 6,
+            badge_center[0] + badge_radius - 6,
+            badge_center[1] + badge_radius - 6,
+        ],
         outline=(110, 231, 183, 200),
-        width=3
+        width=3,
     )
 
     # 선명하고 깔끔한 체크마크 (✓) 그리기
@@ -142,7 +203,7 @@ def create_keyboard_icon():
     check_coords = [
         (badge_center[0] - 26, badge_center[1] - 2),
         (badge_center[0] - 8, badge_center[1] + 18),
-        (badge_center[0] + 28, badge_center[1] - 20)
+        (badge_center[0] + 28, badge_center[1] - 20),
     ]
     draw.line(check_coords, fill=(255, 255, 255, 255), width=12, joint="round")
 
@@ -150,8 +211,9 @@ def create_keyboard_icon():
     base_256 = img.resize((256, 256), Image.Resampling.LANCZOS)
     return base_256
 
+
 def generate_svg():
-    svg_content = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="100%" height="100%">
+    svg_content = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="100%" height="100%">
   <defs>
     <!-- Background Shadow Filter -->
     <filter id="drop-shadow" x="-10%" y="-10%" width="130%" height="130%">
@@ -261,8 +323,9 @@ def generate_svg():
     <!-- Checkmark Path -->
     <path d="M192 192 L201 202 L219 183" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
-</svg>'''
+</svg>"""
     return svg_content
+
 
 def make_paused_icon(img):
     """Gray, slightly faded copy for the tray while protection is paused/off."""

@@ -42,10 +42,12 @@ pipeline. Single binary + `kcfix-updater` helper (Cargo workspace). Reply in Kor
 cargo fmt --all -- --check
 cargo clippy --all-targets --all-features -- -D warnings
 cargo check --workspace --all-targets
+ruff check scripts/
+ruff format --check scripts/
 # Full test suite runs in CI (windows-ci)
 ```
 
-(`.githooks/pre-push` runs the same three gates.)
+(`.githooks/pre-push` runs the same four gates.)
 
 ## Conventions that tests enforce
 

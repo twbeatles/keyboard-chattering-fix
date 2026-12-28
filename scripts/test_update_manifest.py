@@ -65,7 +65,9 @@ def test_validate_payload_rejects_bad_shapes():
     with pytest.raises(ValueError, match="tag"):
         verifier.validate_payload(_payload(tag="v9.9.9"))
     with pytest.raises(ValueError, match="pinned"):
-        verifier.validate_payload(_payload(artifact_url="https://evil.example.com/a.exe"))
+        verifier.validate_payload(
+            _payload(artifact_url="https://evil.example.com/a.exe")
+        )
     # UG5: any other repository or asset name under github.com is rejected
     # too, exactly like the app's pin.
     for url in (
@@ -108,20 +110,64 @@ def test_builder_rejects_bad_inputs(tmp_path, monkeypatch):
     monkeypatch.delenv("KCFIX_UPDATE_PRIVATE_KEY_B64", raising=False)
     exe = tmp_path / "app.exe"
     exe.write_bytes(b"MZ")
-    base = ["--artifact", str(exe), "--artifact-url", "https://github.com/o/r/releases/download/v1/a.exe"]
+    base = [
+        "--artifact",
+        str(exe),
+        "--artifact-url",
+        "https://github.com/o/r/releases/download/v1/a.exe",
+    ]
     with pytest.raises(ValueError, match="--tag"):
-        builder.main(["--version", "v1.0.0", "--tag", "v2.0.0", *base, "--output", "o.json"])
+        builder.main(
+            ["--version", "v1.0.0", "--tag", "v2.0.0", *base, "--output", "o.json"]
+        )
     with pytest.raises(ValueError, match="HTTPS"):
-        builder.main(["--version", "v1.0.0", "--tag", "v1.0.0", "--artifact", str(exe),
-                      "--artifact-url", "http://insecure/x.exe", "--output", "o.json"])
+        builder.main(
+            [
+                "--version",
+                "v1.0.0",
+                "--tag",
+                "v1.0.0",
+                "--artifact",
+                str(exe),
+                "--artifact-url",
+                "http://insecure/x.exe",
+                "--output",
+                "o.json",
+            ]
+        )
     with pytest.raises(ValueError, match=".exe"):
-        builder.main(["--version", "v1.0.0", "--tag", "v1.0.0", "--artifact", str(tmp_path / "missing.exe"),
-                      "--artifact-url", "https://github.com/o/r/x.exe", "--output", "o.json"])
+        builder.main(
+            [
+                "--version",
+                "v1.0.0",
+                "--tag",
+                "v1.0.0",
+                "--artifact",
+                str(tmp_path / "missing.exe"),
+                "--artifact-url",
+                "https://github.com/o/r/x.exe",
+                "--output",
+                "o.json",
+            ]
+        )
     with pytest.raises(ValueError, match="positive"):
-        builder.main(["--version", "v1.0.0", "--tag", "v1.0.0", *base, "--output", "o.json",
-                      "--expires-in-days", "0"])
+        builder.main(
+            [
+                "--version",
+                "v1.0.0",
+                "--tag",
+                "v1.0.0",
+                *base,
+                "--output",
+                "o.json",
+                "--expires-in-days",
+                "0",
+            ]
+        )
     with pytest.raises(ValueError, match="PRIVATE_KEY"):
-        builder.main(["--version", "v1.0.0", "--tag", "v1.0.0", *base, "--output", "o.json"])
+        builder.main(
+            ["--version", "v1.0.0", "--tag", "v1.0.0", *base, "--output", "o.json"]
+        )
 
 
 def test_canonical_payload_is_compact_sorted_utf8():

@@ -32,6 +32,8 @@ Windows 저수준 키보드 훅(`WH_KEYBOARD_LL`) 기반 채터링 방지 상주
 cargo fmt --all -- --check
 cargo clippy --all-targets --all-features -- -D warnings
 cargo check --workspace --all-targets
+ruff check scripts/
+ruff format --check scripts/
 # 전체 테스트 스위트는 CI(windows-ci)에서 실행
 ```
 

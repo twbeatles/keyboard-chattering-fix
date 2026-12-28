@@ -1,5 +1,5 @@
 #!/bin/sh
-# Pre-push gate: fmt + clippy + check must pass before push proceeds.
+# Pre-push gate: fmt + clippy + check + ruff must pass before push proceeds.
 # Activated once per clone via scripts/setup_githooks.ps1.
 echo "=== [Pre-push] Rust 코드 검사 시작 ==="
 
@@ -21,6 +21,18 @@ echo "3. cargo check 실행 중..."
 cargo check --workspace --all-targets
 if [ $? -ne 0 ]; then
     echo "❌ cargo check 실패. 컴파일 오류를 수정한 뒤 다시 푸시하세요."
+    exit 1
+fi
+
+echo "4. ruff 검사 중..."
+ruff check scripts/
+if [ $? -ne 0 ]; then
+    echo "❌ ruff check 실패. 린트 오류를 수정한 뒤 다시 푸시하세요."
+    exit 1
+fi
+ruff format --check scripts/
+if [ $? -ne 0 ]; then
+    echo "❌ ruff format 실패. 'ruff format scripts/'를 실행한 뒤 다시 푸시하세요."
     exit 1
 fi
 
