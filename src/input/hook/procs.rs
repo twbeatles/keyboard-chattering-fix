@@ -147,6 +147,10 @@ pub(super) unsafe extern "system" fn mouse_proc(
         if ncode >= 0 {
             let ms = &*(lparam.0 as *const MSLLHOOKSTRUCT);
             if let Some((vk, kind)) = mouse_button(wparam.0 as u32, ms.mouseData) {
+                // Liveness for the watchdog: every button event counts, like
+                // key events and wheel ticks (ISSUE-003). Movement stays
+                // uncounted: it must not mask a dead keyboard hook.
+                HOOK_EVENTS.fetch_add(1, Ordering::Relaxed);
                 if ms.dwExtraInfo == INJECT_MARK {
                     return CallNextHookEx(None, ncode, wparam, lparam);
                 }

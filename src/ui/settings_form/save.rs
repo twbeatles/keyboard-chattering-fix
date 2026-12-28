@@ -222,8 +222,8 @@ pub(crate) unsafe fn on_save(hwnd: HWND) {
         if let Some(saved) = SAVED.get() {
             *saved.lock().unwrap() = new_settings;
         }
-        clear_dirty(hwnd);
         if written {
+            clear_dirty(hwnd);
             if adjusted.is_empty() {
                 SAVED_TICKS.store(SAVED_VISIBLE_TICKS, Ordering::Relaxed);
                 set_text(hwnd, ID_SAVE_STATUS, s.status_saved);

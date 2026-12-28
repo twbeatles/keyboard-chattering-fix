@@ -152,6 +152,13 @@ fn post_mouse_hook_want() {
 /// The hook thread of this process (see [`start`]).
 pub(super) static HOOK: Mutex<Option<HookThread>> = Mutex::new(None);
 
+/// Serializes hook-thread ownership changes (`start`/`stop`/`restart`).
+/// Without it two concurrent restarts interleave take/abandon/publish: the
+/// loser's handle is dropped while its hook stays installed, and
+/// `HOOK_THREAD_ID` ends up pointing at the orphan instead of the owned
+/// thread. Lock order is always `HOOK_OPS` before `HOOK`.
+static HOOK_OPS: Mutex<()> = Mutex::new(());
+
 /// Turn mouse-button filtering on or off. The hook thread installs or
 /// removes its `WH_MOUSE_LL` hook; remembered for a restarted thread.
 /// The hook stays installed while either buttons or the wheel want it.
@@ -169,6 +176,11 @@ pub(crate) fn set_wheel_filter(on: bool) {
 
 /// Start the hook thread for the app. Publishes `HOOK_ACTIVE`.
 pub(crate) fn start() -> bool {
+    let _ops = HOOK_OPS.lock().unwrap_or_else(PoisonError::into_inner);
+    start_locked()
+}
+
+fn start_locked() -> bool {
     let thread = spawn_hook_thread();
     let ok = thread.is_some();
     *HOOK.lock().unwrap_or_else(PoisonError::into_inner) = thread;
@@ -196,6 +208,7 @@ pub(crate) fn start() -> bool {
 
 /// Stop the app's hook thread (exit): unhook, send held-back releases, join.
 pub(crate) fn stop() {
+    let _ops = HOOK_OPS.lock().unwrap_or_else(PoisonError::into_inner);
     let thread = HOOK.lock().unwrap_or_else(PoisonError::into_inner).take();
     if let Some(thread) = thread {
         thread.stop();
@@ -204,12 +217,15 @@ pub(crate) fn stop() {
 
 /// Replace the hook thread (the OS dropped its hook). The old thread is
 /// told to quit but not waited for: it may be the reason for the restart.
+/// The whole handoff holds `HOOK_OPS`, so a concurrent restart cannot slip
+/// between the take and the publish and orphan a thread.
 pub(crate) fn restart() -> bool {
+    let _ops = HOOK_OPS.lock().unwrap_or_else(PoisonError::into_inner);
     let old = HOOK.lock().unwrap_or_else(PoisonError::into_inner).take();
     if let Some(old) = old {
         old.abandon();
     }
-    start()
+    start_locked()
 }
 
 /// The running hook thread. Dropping it without [`HookThread::stop`] leaves

@@ -38,8 +38,8 @@ use super::control::{
     HOOK_GEN, HOOK_THREAD_ID, flush_deferred_releases, restart, set_mouse_filter,
     spawn_hook_thread, start, stop,
 };
-use super::procs::{mouse_button, wheel_delta};
-use super::queue::{INJECT_MARK, InjectQueue, Injection};
+use super::procs::{mouse_button, mouse_proc, wheel_delta};
+use super::queue::{HOOK_EVENTS, INJECT_MARK, InjectQueue, Injection};
 use super::send::{input_for, retry_send};
 
 /// Serializes the tests that own the process-wide hook state (`HOOK`,
@@ -74,7 +74,9 @@ fn ensure_test_shared() {
 /// protection is off in the test state, if any).
 #[test]
 fn hook_runs_on_a_dedicated_thread_and_stops() {
-    let _serial = HOOK_SERIAL.lock().unwrap();
+    // Poison-tolerant: a panic in one lifecycle test must fail that test,
+    // not cascade into the rest via the serial lock.
+    let _serial = HOOK_SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
     // Service sessions without an interactive desktop may refuse LL
     // hooks; the dedicated-thread contract is only checkable where the
     // hook installs at all.
@@ -100,7 +102,7 @@ fn hook_runs_on_a_dedicated_thread_and_stops() {
 /// (ISSUE-001).
 #[test]
 fn restart_hands_over_pending_releases_to_one_thread() {
-    let _serial = HOOK_SERIAL.lock().unwrap();
+    let _serial = HOOK_SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
     ensure_test_shared();
     set_mouse_filter(false);
     if !start() {
@@ -153,7 +155,7 @@ fn restart_hands_over_pending_releases_to_one_thread() {
 /// ignored by applications.
 #[test]
 fn flush_deferred_releases_empties_pending() {
-    let _serial = HOOK_SERIAL.lock().unwrap();
+    let _serial = HOOK_SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
     ensure_test_shared();
     // Own virtual key: the process-wide Debouncer is shared with the
     // other lifecycle tests, and timing slots must not overlap.
@@ -192,7 +194,7 @@ fn flush_deferred_releases_empties_pending() {
 /// which still stops cleanly (ISSUE-001).
 #[test]
 fn concurrent_restarts_leave_one_hook_thread() {
-    let _serial = HOOK_SERIAL.lock().unwrap();
+    let _serial = HOOK_SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
     ensure_test_shared();
     set_mouse_filter(false);
     if !start() {
@@ -208,6 +210,34 @@ fn concurrent_restarts_leave_one_hook_thread() {
     assert!(first && second);
     stop();
     assert_eq!(HOOK_THREAD_ID.load(Ordering::Acquire), 0);
+}
+
+/// Every mouse-button event the hook sees counts toward the watchdog's
+/// liveness signal, like key events and wheel ticks do: mouse-only use
+/// must not look like a silent hook (ISSUE-003).
+#[test]
+fn mouse_buttons_count_toward_hook_liveness() {
+    use windows::Win32::Foundation::{LPARAM, POINT, WPARAM};
+    let _serial = HOOK_SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
+    ensure_test_shared();
+    // Protection is off in the test state, so the filter skips the event:
+    // the counter must move anyway.
+    let ms = MSLLHOOKSTRUCT {
+        pt: POINT { x: 0, y: 0 },
+        mouseData: 0,
+        flags: 0,
+        time: 0,
+        dwExtraInfo: 0,
+    };
+    let before = HOOK_EVENTS.load(Ordering::Relaxed);
+    unsafe {
+        mouse_proc(
+            0,
+            WPARAM(WM_LBUTTONDOWN as usize),
+            LPARAM(&ms as *const _ as isize),
+        );
+    }
+    assert_eq!(HOOK_EVENTS.load(Ordering::Relaxed) - before, 1);
 }
 
 #[test]
