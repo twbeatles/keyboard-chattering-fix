@@ -30,7 +30,7 @@ impl Page {
         Page::Keys,
     ];
 
-    pub(super) fn bit(self) -> u8 {
+    pub(crate) fn bit(self) -> u8 {
         1 << (self as u8)
     }
 

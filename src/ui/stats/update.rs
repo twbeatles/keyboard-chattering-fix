@@ -1,20 +1,21 @@
 use std::sync::atomic::Ordering;
 
-use windows::Win32::{Foundation::HWND, Graphics::Gdi::InvalidateRect, UI::WindowsAndMessaging::*};
+use windows::Win32::Foundation::HWND;
 
 use super::super::{
     ids::*,
     layout,
-    state::current_lang,
+    state::{SAVED, current_lang},
     text::set_text,
     tray,
-    widgets::{set_protection_on, set_toggle},
+    widgets::{repaint, set_home_notice, set_protection_on, set_toggle},
 };
 use super::model::{StatsChanges, StatsSnapshot};
 use super::render::{diff_stats, render_stats};
 use super::tick::{LAST_RENDERED, StatsTickGuard};
 use crate::{
     app::state::{HOOK_ACTIVE, SHARED},
+    config,
     i18n::strings,
 };
 
@@ -59,6 +60,8 @@ pub(crate) unsafe fn update_stats(hwnd: HWND) {
             changed
         };
 
+        tray::set_blocked_today(hwnd, blocked_today());
+
         // 3. Touch only what actually changed. Cleaning compares against what
         // the window shows (not the last frame), so the first frame after
         // startup does not rebuild the page for nothing.
@@ -71,9 +74,7 @@ pub(crate) unsafe fn update_stats(hwnd: HWND) {
             set_protection_on(rendered.active && !rendered.cleaning);
             set_toggle(hwnd, ID_TOGGLE_ENABLE, rendered.enabled);
             set_text(hwnd, ID_PILL, &rendered.badge);
-            if let Ok(pill) = GetDlgItem(Some(hwnd), ID_PILL) {
-                let _ = InvalidateRect(Some(pill), None, false);
-            }
+            repaint(hwnd, ID_PILL);
             tray::set_state(
                 hwnd,
                 if rendered.paused {
@@ -86,7 +87,14 @@ pub(crate) unsafe fn update_stats(hwnd: HWND) {
             );
         }
         if changed.note {
-            set_text(hwnd, ID_HOME_NOTE, &rendered.note);
+            // One line under the switch: the notice, or what the filter does.
+            set_home_notice(!rendered.note.is_empty());
+            let text = if rendered.note.is_empty() {
+                strings(current_lang()).home_desc
+            } else {
+                &rendered.note
+            };
+            set_text(hwnd, ID_HOME_NOTE, text);
         }
         if changed.total {
             set_text(hwnd, ID_STAT_TOTAL_VAL, &rendered.total);
@@ -104,4 +112,16 @@ pub(crate) unsafe fn update_stats(hwnd: HWND) {
             set_text(hwnd, ID_STAT_TOP, &rendered.top);
         }
     }
+}
+
+/// Presses blocked today: the saved part of the day plus what the filter has
+/// counted since the last save. Lock order `SAVED` then `SHARED`, like every
+/// settings write, so a save cannot move counts between the two reads.
+fn blocked_today() -> u64 {
+    let today = config::today_yyyymmdd();
+    let saved = SAVED.get().map(|s| s.lock().unwrap());
+    let live = SHARED.get().map_or(0, |shared| {
+        shared.lock().unwrap().debouncer.blocked_on(today)
+    });
+    saved.map_or(0, |s| s.blocked_on(today)) + live
 }

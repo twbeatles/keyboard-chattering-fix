@@ -302,6 +302,50 @@ pub(crate) fn suggested_changes(snap: &KeysSnapshot) -> Vec<(u8, u64, u64)> {
         .collect()
 }
 
+/// The Home card's summary of the suggestions: keys a better window was
+/// found for, else keys whose switch needs a look, else all is well (or
+/// nothing has been measured yet).
+pub(crate) fn home_advice(s: &Strings, snap: &KeysSnapshot) -> String {
+    let better: Vec<u8> = suggested_changes(snap).iter().map(|c| c.0).collect();
+    if !better.is_empty() {
+        return fill(s.home_reco_suggest_fmt, &[&key_names(s, &better)]);
+    }
+    let with = |wanted: fn(Advice) -> bool| -> Vec<u8> {
+        (0..=255u8)
+            .filter(|&vk| wanted(recommend(&snap.hist[vk as usize])))
+            .collect()
+    };
+    let worn = with(|a| a == Advice::Overlap);
+    if !worn.is_empty() {
+        return fill(s.home_reco_overlap_fmt, &[&key_names(s, &worn)]);
+    }
+    if with(|a| !matches!(a, Advice::NeedMoreData { .. })).is_empty() {
+        s.home_reco_wait.to_string()
+    } else {
+        s.home_reco_ok.to_string()
+    }
+}
+
+/// "A, S, Space and 2 more".
+fn key_names(s: &Strings, vks: &[u8]) -> String {
+    const MAX_NAMED: usize = 3;
+    let named: Vec<String> = vks.iter().take(MAX_NAMED).map(|&vk| vk_name(vk)).collect();
+    let named = named.join(", ");
+    match vks.len().saturating_sub(MAX_NAMED) {
+        0 => named,
+        more => fill(s.more_keys_fmt, &[&named, &more.to_string()]),
+    }
+}
+
+/// A block window as shown in feedback: "60 ms", or "Not filtered" for 0.
+pub(crate) fn window_text(s: &Strings, ms: u64) -> String {
+    if ms == 0 {
+        s.threshold_off.to_string()
+    } else {
+        format!("{ms} ms")
+    }
+}
+
 /// Confirmation text listing the changes (`A: 35 -> 20 ms`), at most
 /// `MAX_LISTED` lines.
 pub(crate) fn changes_text(s: &Strings, changes: &[(u8, u64, u64)]) -> String {

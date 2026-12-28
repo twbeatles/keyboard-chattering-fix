@@ -6,7 +6,7 @@
 //! everything else is applied by the Save button, and the status line says
 //! when there are unsaved changes.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
 use windows::Win32::{
     Foundation::HWND,
@@ -15,9 +15,10 @@ use windows::Win32::{
 
 use super::super::{
     ids::*,
+    layout::{Page, spec},
     state::current_lang,
     text::{get_text, set_text},
-    widgets::set_toggle,
+    widgets::{repaint, set_toggle},
 };
 use super::persist::{LiveFingerprint, PERSISTED};
 use crate::{
@@ -29,11 +30,14 @@ use crate::{
 /// Set while the program itself writes into fields, so the resulting
 /// `EN_CHANGE` notifications are not mistaken for user edits.
 pub(super) static SUPPRESS_DIRTY: AtomicBool = AtomicBool::new(false);
-pub(super) static DIRTY: AtomicBool = AtomicBool::new(false);
+/// Pages (scope bits) holding edits that Save has not applied.
+static DIRTY_PAGES: AtomicU8 = AtomicU8::new(0);
 /// Timer ticks left before the "Saved" confirmation disappears.
 pub(super) static SAVED_TICKS: AtomicU32 = AtomicU32::new(0);
 /// 500 ms ticks the "Saved" confirmation stays visible.
 pub(super) const SAVED_VISIBLE_TICKS: u32 = 6;
+/// Longer when it also lists values that were changed to fit.
+pub(super) const ADJUSTED_VISIBLE_TICKS: u32 = 16;
 
 /// Parse `text` as `u64` clamped to `[min, max]`; unparsable input keeps
 /// `fallback` (the live value), so a typo never resets a setting.
@@ -52,17 +56,29 @@ pub(super) unsafe fn set_field(hwnd: HWND, id: i32, text: &str) {
     }
 }
 
+/// Whether using `value` for what was typed changes it (out of range, or not
+/// a number at all): the user must be told, not just shown another number.
+pub(super) fn was_adjusted(typed: &str, value: u64) -> bool {
+    typed.trim().parse::<u64>() != Ok(value)
+}
+
 /// Read a numeric edit, normalize the visible text to the clamped value,
-/// and return it.
+/// and return it. A value that had to be changed is added to `adjusted` as
+/// "label value".
 pub(super) unsafe fn read_bounded_number(
     hwnd: HWND,
     id: i32,
     fallback: u64,
-    min: u64,
-    max: u64,
+    (min, max): (u64, u64),
+    label: &str,
+    adjusted: &mut Vec<String>,
 ) -> u64 {
     unsafe {
-        let value = clamp_u64(&get_text(hwnd, id), fallback, min, max);
+        let typed = get_text(hwnd, id);
+        let value = clamp_u64(&typed, fallback, min, max);
+        if was_adjusted(&typed, value) {
+            adjusted.push(format!("{label} {value}"));
+        }
         set_field(hwnd, id, &value.to_string());
         value
     }
@@ -112,7 +128,7 @@ pub(crate) unsafe fn load_into_form(hwnd: HWND, init: &Settings) {
             blocked: init.blocked_presses,
             enabled: init.enabled,
         });
-        DIRTY.store(false, Ordering::Relaxed);
+        clear_dirty(hwnd);
         set_text(hwnd, ID_SAVE_STATUS, "");
     }
 }
@@ -160,28 +176,50 @@ unsafe fn load_saved_fields(hwnd: HWND, saved: &Settings) {
 
 /// Whether the Settings/Advanced form holds edits that Save has not applied.
 pub(crate) fn has_unsaved_changes() -> bool {
-    DIRTY.load(Ordering::Relaxed)
+    DIRTY_PAGES.load(Ordering::Relaxed) != 0
+}
+
+/// Whether `page` itself holds such edits (its tab shows a dot).
+pub(crate) fn unsaved_on(page: Page) -> bool {
+    DIRTY_PAGES.load(Ordering::Relaxed) & page.bit() != 0
+}
+
+/// Everything is saved or thrown away: the dots on the tabs go.
+pub(super) unsafe fn clear_dirty(hwnd: HWND) {
+    unsafe {
+        if DIRTY_PAGES.swap(0, Ordering::Relaxed) != 0 {
+            repaint(hwnd, ID_TAB_SETTINGS);
+            repaint(hwnd, ID_TAB_ADVANCED);
+        }
+    }
 }
 
 /// Throw away unsaved edits: the form shows the saved values again.
 pub(super) unsafe fn discard_changes(hwnd: HWND, saved: &Settings) {
     unsafe {
         load_saved_fields(hwnd, saved);
-        DIRTY.store(false, Ordering::Relaxed);
+        clear_dirty(hwnd);
         SAVED_TICKS.store(0, Ordering::Relaxed);
         set_text(hwnd, ID_SAVE_STATUS, "");
     }
 }
 
-/// A settings field changed by the user: say it is not saved yet.
-pub(crate) unsafe fn mark_dirty(hwnd: HWND) {
+/// The settings field `id` was changed by the user: say it is not saved
+/// yet, here and on the tab of its page.
+pub(crate) unsafe fn mark_dirty(hwnd: HWND, id: i32) {
     unsafe {
         if SUPPRESS_DIRTY.load(Ordering::Relaxed) {
             return;
         }
         SAVED_TICKS.store(0, Ordering::Relaxed);
-        if !DIRTY.swap(true, Ordering::Relaxed) {
+        let page = spec(id).map_or(0, |s| s.scope);
+        let before = DIRTY_PAGES.fetch_or(page, Ordering::Relaxed);
+        if before == 0 {
             set_text(hwnd, ID_SAVE_STATUS, strings(current_lang()).status_dirty);
+        }
+        if before & page != page {
+            repaint(hwnd, ID_TAB_SETTINGS);
+            repaint(hwnd, ID_TAB_ADVANCED);
         }
     }
 }
@@ -194,7 +232,7 @@ pub(crate) unsafe fn tick(hwnd: HWND) {
             return;
         }
         SAVED_TICKS.store(left - 1, Ordering::Relaxed);
-        if left == 1 && !DIRTY.load(Ordering::Relaxed) {
+        if left == 1 && !has_unsaved_changes() {
             set_text(hwnd, ID_SAVE_STATUS, "");
         }
     }
@@ -204,7 +242,7 @@ pub(crate) unsafe fn tick(hwnd: HWND) {
 pub(crate) unsafe fn refresh_status(hwnd: HWND) {
     unsafe {
         let s = strings(current_lang());
-        let text = if DIRTY.load(Ordering::Relaxed) {
+        let text = if has_unsaved_changes() {
             s.status_dirty
         } else if SAVED_TICKS.load(Ordering::Relaxed) > 0 {
             s.status_saved

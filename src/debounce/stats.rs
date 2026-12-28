@@ -62,6 +62,16 @@ impl Debouncer {
         self.log_seq += 1;
     }
 
+    /// Blocks counted since the last save, if they belong to `day` (0 =
+    /// the day has not been stamped yet, so they are today's).
+    pub(crate) fn blocked_on(&self, day: u32) -> u64 {
+        if self.day_date == 0 || self.day_date == day {
+            self.day_blocked.iter().sum()
+        } else {
+            0
+        }
+    }
+
     /// Zero every counter and the event log ("Reset statistics").
     pub fn reset_stats(&mut self) {
         self.total_presses = 0;

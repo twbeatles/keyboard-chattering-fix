@@ -7,35 +7,47 @@
 //! visible and the counters moved, and locks are never held across Win32
 //! calls.
 
-use std::sync::{Mutex, OnceLock, atomic::AtomicBool};
+use std::sync::{
+    Mutex, OnceLock,
+    atomic::{AtomicBool, AtomicU32, Ordering},
+};
 
 use windows::Win32::{
     Foundation::{HWND, LPARAM, WPARAM},
-    Graphics::Gdi::InvalidateRect,
     UI::{Controls::*, WindowsAndMessaging::*},
 };
 
 use super::super::{
-    history::{set_columns, setup_list, theme_list},
+    history::{Column, column, key_column, set_columns, set_row_count, setup_list, theme_list},
     ids::*,
     keys::{selectable_vks, vk_name},
     layout::{Page, current_page, showing_cleaning},
     state::{SAVED, current_lang},
     text::{fill_combo, set_text},
 };
-use super::actions::{select_row, show_repeat_keys, update_advice};
-use super::model::{KeyRow, KeysSnapshot, render_rows};
+use super::actions::{select_key, select_row, show_repeat_keys, update_advice};
+use super::model::{KeyRow, KeysSnapshot, home_advice, render_rows};
 use crate::{
     app::state::SHARED,
-    i18n::{Strings, strings},
+    i18n::{Strings, fill, strings},
 };
 
-pub(super) fn columns(s: &Strings) -> [(&'static str, i32, bool); 4] {
-    [
-        (s.col_key, 104, false),
-        (s.col_threshold, 118, true),
-        (s.col_reco, 96, true),
-        (s.col_blocked, 64, true),
+pub(super) fn columns(s: &Strings) -> Vec<Column> {
+    let custom = fill(s.threshold_custom_fmt, &["1000"]);
+    vec![
+        key_column(s),
+        column(s.col_threshold, &[&custom, s.threshold_off], true),
+        column(
+            s.col_reco,
+            &[
+                s.reco_cell_need,
+                s.reco_cell_ok,
+                s.reco_cell_overlap,
+                "100 ms",
+            ],
+            true,
+        ),
+        column(s.col_blocked, &["123456"], true),
     ]
 }
 
@@ -62,6 +74,8 @@ pub(super) static STATE: Mutex<State> = Mutex::new(State {
     last_key: None,
     advice_text: String::new(),
 });
+/// Selected when no key stands out: the picker's first.
+const FIRST_KEY: u8 = 0x41;
 /// Set while the program moves the list selection itself, so the
 /// resulting `LVN_ITEMCHANGED` is not taken for a user pick.
 pub(super) static SUPPRESS_SELECT: AtomicBool = AtomicBool::new(false);
@@ -159,6 +173,7 @@ pub(crate) unsafe fn apply_language(hwnd: HWND) {
             show_repeat_keys(hwnd, &keys);
         }
         refresh(hwnd, true);
+        refresh_home(hwnd, true);
         update_advice(hwnd);
     }
 }
@@ -205,16 +220,55 @@ pub(crate) unsafe fn refresh(hwnd: HWND, force: bool) {
                 .and_then(|vk| st.rows.iter().position(|r| r.vk == vk))
         };
         if let Some(lv) = list(hwnd) {
-            SendMessageW(
-                lv,
-                LVM_SETITEMCOUNT,
-                Some(WPARAM(count)),
-                Some(LPARAM(LVSICF_NOSCROLL as isize)),
-            );
-            let _ = InvalidateRect(Some(lv), None, false);
+            set_row_count(lv, count);
+        }
+        let first = {
+            let st = STATE.lock().unwrap();
+            st.selected
+                .is_none()
+                .then(|| st.rows.first().map_or(FIRST_KEY, |r| r.vk))
+        };
+        if let Some(vk) = first {
+            // Start on the key that needs attention most, fields filled in.
+            select_key(hwnd, vk, true);
+            return;
         }
         // Rows may have moved: keep the highlight on the selected key.
         select_row(hwnd, selected_row);
         update_advice(hwnd);
+    }
+}
+
+/// 500 ms ticks between two looks at the suggestions for the Home card:
+/// they move slowly and every look copies all histograms.
+const HOME_EVERY_TICKS: u32 = 20;
+static HOME_TICKS: AtomicU32 = AtomicU32::new(0);
+/// Text last written to the Home card.
+static HOME_TEXT: Mutex<String> = Mutex::new(String::new());
+
+/// The suggestion card on the Home tab (`force`: page shown, language).
+pub(crate) unsafe fn refresh_home(hwnd: HWND, force: bool) {
+    unsafe {
+        if current_page() != Page::Home || showing_cleaning() {
+            return;
+        }
+        let ticks = HOME_TICKS.fetch_add(1, Ordering::Relaxed) + 1;
+        if !force && (ticks < HOME_EVERY_TICKS || !IsWindowVisible(hwnd).as_bool()) {
+            return;
+        }
+        HOME_TICKS.store(0, Ordering::Relaxed);
+        let Some((_, snap)) = take_snapshot() else {
+            return;
+        };
+        let text = home_advice(strings(current_lang()), &snap);
+        let changed = {
+            let mut shown = HOME_TEXT.lock().unwrap();
+            let changed = *shown != text;
+            shown.clone_from(&text);
+            changed
+        };
+        if changed {
+            set_text(hwnd, ID_HOME_RECO, &text);
+        }
     }
 }

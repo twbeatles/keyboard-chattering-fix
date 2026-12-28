@@ -10,22 +10,28 @@ use std::sync::Mutex;
 
 use windows::{
     Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-        Graphics::Gdi::InvalidateRect,
+        Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
+        Graphics::Gdi::{
+            DT_CALCRECT, DT_CENTER, DrawTextW, FillRect, HDC, InvalidateRect, SetBkMode,
+            SetTextColor, TRANSPARENT,
+        },
         UI::{
             Controls::*,
-            WindowsAndMessaging::{CB_GETCURSEL, GetDlgItem, SendMessageW},
+            Input::KeyboardAndMouse::EnableWindow,
+            WindowsAndMessaging::{CB_GETCURSEL, GetClientRect, GetDlgItem, SendMessageW},
         },
     },
     core::{PCWSTR, PWSTR, w},
 };
 
 use super::super::{
-    ids::{ID_HIST_INFO, ID_HIST_LIST, ID_HIST_SEARCH, ID_HIST_VIEW},
+    cue,
+    ids::{ID_BTN_CLEAR_LOG, ID_HIST_INFO, ID_HIST_LIST, ID_HIST_SEARCH, ID_HIST_VIEW},
     layout::{Page, current_page, sc, showing_cleaning},
     paint::{ThemeColors, cached_brush, theme_is_dark},
     state::current_lang,
     text::{fill_combo, get_text, set_text, to_wide},
+    widgets::wrap_flags,
 };
 use super::clock::Clock;
 use super::rows::{KeyTotals, render_events, render_info, render_keys};
@@ -33,27 +39,66 @@ use super::view::{HistoryView, Row};
 use crate::{
     app::state::SHARED,
     debounce::LogEvent,
-    i18n::{Strings, strings},
+    i18n::{Strings, fill, strings},
 };
 
-/// Column headers: (title, logical width, right-aligned).
-pub(super) fn columns(s: &Strings, view: HistoryView) -> Vec<(&'static str, i32, bool)> {
+/// One report column. Its width is measured from the title and the longest
+/// cells it is expected to hold, so no language or value is cut off.
+pub(crate) struct Column {
+    pub title: &'static str,
+    pub cells: Vec<String>,
+    pub right: bool,
+    /// Takes the space the other columns leave (one per list).
+    pub fill: bool,
+}
+
+pub(crate) fn column(title: &'static str, cells: &[&str], right: bool) -> Column {
+    Column {
+        title,
+        cells: cells.iter().map(|c| c.to_string()).collect(),
+        right,
+        fill: false,
+    }
+}
+
+/// The key-name column of a list: it gets the remaining width.
+pub(crate) fn key_column(s: &Strings) -> Column {
+    Column {
+        fill: true,
+        ..column(s.col_key, &["PageDown"], false)
+    }
+}
+
+pub(super) fn columns(s: &Strings, view: HistoryView) -> Vec<Column> {
     match view {
         HistoryView::Keys => vec![
-            (s.col_key, 100, false),
-            (s.col_presses, 68, true),
-            (s.col_blocked, 62, true),
-            (s.col_rate, 68, true),
-            (s.col_threshold, 86, true),
-            (s.col_week, 62, true),
+            key_column(s),
+            column(s.col_presses, &["1234567"], true),
+            column(s.col_blocked, &["12345"], true),
+            column(s.col_rate, &["100.0%"], true),
+            column(
+                s.col_threshold,
+                &[&fill(s.threshold_custom_fmt, &["100"])],
+                true,
+            ),
+            column(s.col_week, &["12345"], true),
         ],
         _ => vec![
-            (s.col_time, 136, false),
-            (s.col_key, 108, false),
-            (s.col_result, 80, false),
-            (s.col_gap, 100, true),
+            column(s.col_time, &["12-28 23:59:59"], false),
+            key_column(s),
+            column(s.col_result, &[s.result_blocked, s.result_passed], false),
+            column(s.col_gap, &["123456 ms"], true),
         ],
     }
+}
+
+/// Final widths: every column as wide as its content, the `fill` one takes
+/// what is left of `client` but never less than its own content.
+pub(crate) fn column_widths(client: i32, natural: &[i32], fill: usize) -> Vec<i32> {
+    let others: i32 = natural.iter().sum::<i32>() - natural[fill];
+    let mut widths = natural.to_vec();
+    widths[fill] = natural[fill].max(client - others);
+    widths
 }
 
 // --- Window glue (UI thread) ---------------------------------------------
@@ -153,19 +198,44 @@ pub(super) unsafe fn rebuild_columns(hwnd: HWND, view: HistoryView) {
         if let Some(lv) = list(hwnd) {
             set_columns(lv, &columns(strings(current_lang()), view));
         }
+        // "Clear history" empties the event log; the per-key totals are not
+        // part of it, so the button would seem to do nothing there.
+        if let Ok(clear) = GetDlgItem(Some(hwnd), ID_BTN_CLEAR_LOG) {
+            let _ = EnableWindow(clear, view != HistoryView::Keys);
+        }
     }
 }
 
-/// Replace every column: (title, logical width, right-aligned).
-pub(crate) unsafe fn set_columns(lv: HWND, cols: &[(&str, i32, bool)]) {
+/// Replace every column.
+pub(crate) unsafe fn set_columns(lv: HWND, cols: &[Column]) {
     unsafe {
         while SendMessageW(lv, LVM_DELETECOLUMN, Some(WPARAM(0)), Some(LPARAM(0))).0 != 0 {}
-        for (i, &(title, width, right)) in cols.iter().enumerate() {
-            let mut text = to_wide(title);
-            let col = LVCOLUMNW {
+        let width = |text: &str| {
+            let text = to_wide(text);
+            SendMessageW(
+                lv,
+                LVM_GETSTRINGWIDTHW,
+                Some(WPARAM(0)),
+                Some(LPARAM(text.as_ptr() as isize)),
+            )
+            .0 as i32
+        };
+        let natural: Vec<i32> = cols
+            .iter()
+            .map(|c| {
+                let cells = c.cells.iter().map(|text| width(text));
+                cells.fold(width(c.title), i32::max) + sc(16)
+            })
+            .collect();
+        let fill = cols.iter().position(|c| c.fill).unwrap_or(0);
+        let client = client_width(lv);
+        let widths = column_widths(client, &natural, fill);
+        for (i, col) in cols.iter().enumerate() {
+            let mut text = to_wide(col.title);
+            let item = LVCOLUMNW {
                 mask: LVCF_TEXT | LVCF_WIDTH | LVCF_FMT,
-                fmt: if right { LVCFMT_RIGHT } else { LVCFMT_LEFT },
-                cx: sc(width),
+                fmt: if col.right { LVCFMT_RIGHT } else { LVCFMT_LEFT },
+                cx: widths[i],
                 pszText: PWSTR(text.as_mut_ptr()),
                 ..Default::default()
             };
@@ -173,9 +243,63 @@ pub(crate) unsafe fn set_columns(lv: HWND, cols: &[(&str, i32, bool)]) {
                 lv,
                 LVM_INSERTCOLUMNW,
                 Some(WPARAM(i)),
-                Some(LPARAM(&col as *const _ as isize)),
+                Some(LPARAM(&item as *const _ as isize)),
             );
         }
+        FITTED.lock().unwrap().retain(|f| f.0 != lv.0 as isize);
+        FITTED.lock().unwrap().push((lv.0 as isize, client, fill));
+    }
+}
+
+/// Per list: (window handle, client width its columns fit, `fill` column).
+static FITTED: Mutex<Vec<(isize, i32, usize)>> = Mutex::new(Vec::new());
+
+unsafe fn client_width(lv: HWND) -> i32 {
+    unsafe {
+        let mut rc = RECT::default();
+        let _ = GetClientRect(lv, &mut rc);
+        rc.right - rc.left
+    }
+}
+
+/// The vertical scroll bar came or went: give the difference to the `fill`
+/// column, so no horizontal scroll bar appears. Widths the user dragged are
+/// left alone otherwise.
+unsafe fn refit_columns(lv: HWND) {
+    unsafe {
+        let client = client_width(lv);
+        let (delta, fill) = {
+            let mut fitted = FITTED.lock().unwrap();
+            let Some(f) = fitted.iter_mut().find(|f| f.0 == lv.0 as isize) else {
+                return;
+            };
+            let delta = client - f.1;
+            f.1 = client;
+            (delta, f.2)
+        };
+        if delta != 0 {
+            let now = SendMessageW(lv, LVM_GETCOLUMNWIDTH, Some(WPARAM(fill)), None).0 as i32;
+            SendMessageW(
+                lv,
+                LVM_SETCOLUMNWIDTH,
+                Some(WPARAM(fill)),
+                Some(LPARAM((now + delta).max(sc(48)) as isize)),
+            );
+        }
+    }
+}
+
+/// Show `count` rows of a virtual list whose rows were just replaced.
+pub(crate) unsafe fn set_row_count(lv: HWND, count: usize) {
+    unsafe {
+        SendMessageW(
+            lv,
+            LVM_SETITEMCOUNT,
+            Some(WPARAM(count)),
+            Some(LPARAM(LVSICF_NOSCROLL as isize)),
+        );
+        refit_columns(lv);
+        let _ = InvalidateRect(Some(lv), None, false);
     }
 }
 
@@ -185,15 +309,7 @@ pub(crate) unsafe fn apply_language(hwnd: HWND) {
         let s = strings(current_lang());
         let view = STATE.lock().unwrap().view;
         fill_combo(hwnd, ID_HIST_VIEW, s.history_views, view.index());
-        if let Ok(edit) = GetDlgItem(Some(hwnd), ID_HIST_SEARCH) {
-            let cue = to_wide(s.history_search_cue);
-            SendMessageW(
-                edit,
-                EM_SETCUEBANNER,
-                Some(WPARAM(1)),
-                Some(LPARAM(cue.as_ptr() as isize)),
-            );
-        }
+        cue::set(hwnd, ID_HIST_SEARCH, s.history_search_cue);
         rebuild_columns(hwnd, view);
         refresh(hwnd, true);
     }
@@ -292,13 +408,7 @@ pub(crate) unsafe fn refresh(hwnd: HWND, force: bool) {
         }
 
         if let Some(lv) = list(hwnd) {
-            SendMessageW(
-                lv,
-                LVM_SETITEMCOUNT,
-                Some(WPARAM(count)),
-                Some(LPARAM(LVSICF_NOSCROLL as isize)),
-            );
-            let _ = InvalidateRect(Some(lv), None, false);
+            set_row_count(lv, count);
         }
         set_text(hwnd, ID_HIST_INFO, &render_info(s, view, count, key.3));
     }
@@ -410,8 +520,8 @@ pub(super) mod dark_header {
                 );
                 let len = text.iter().position(|&u| u == 0).unwrap_or(text.len());
                 let mut rc = item_rc;
-                rc.left += sc(8);
-                rc.right -= sc(8);
+                rc.left += sc(6);
+                rc.right -= sc(6);
                 let align = if item.fmt.0 & HDF_RIGHT.0 != 0 {
                     DT_RIGHT
                 } else {
@@ -452,18 +562,56 @@ pub(crate) unsafe fn write_cell(info: &mut NMLVDISPINFOW, text: &str) {
     }
 }
 
-/// Answer `LVN_GETEMPTYMARKUP`: the list draws `text` centered while it has
-/// no rows, so an empty list says why instead of showing bare columns.
-pub(crate) unsafe fn empty_markup(lparam: LPARAM, text: &str) -> LRESULT {
+/// `NM_CUSTOMDRAW` of a report list: highlighted rows in the warning color,
+/// and `empty` centered in the body while there are no rows (the list's own
+/// empty text is unreadable in the dark theme).
+pub(crate) unsafe fn list_custom_draw(
+    lparam: LPARAM,
+    empty: Option<&str>,
+    highlight: impl Fn(usize) -> bool,
+) -> LRESULT {
     unsafe {
-        let info = &mut *(lparam.0 as *mut NMLVEMPTYMARKUP);
-        info.dwFlags = EMF_CENTERED;
-        let n = info.szMarkup.len() - 1;
-        for (i, unit) in text.encode_utf16().take(n).enumerate() {
-            info.szMarkup[i] = unit;
-        }
-        info.szMarkup[text.encode_utf16().count().min(n)] = 0;
-        LRESULT(1)
+        let cd = &mut *(lparam.0 as *mut NMLVCUSTOMDRAW);
+        let reply = match cd.nmcd.dwDrawStage {
+            CDDS_PREPAINT if empty.is_some() => CDRF_NOTIFYPOSTPAINT,
+            CDDS_PREPAINT => CDRF_NOTIFYITEMDRAW,
+            CDDS_ITEMPREPAINT if highlight(cd.nmcd.dwItemSpec) => {
+                cd.clrText = ThemeColors::new(theme_is_dark()).warn;
+                CDRF_NEWFONT
+            }
+            CDDS_POSTPAINT => {
+                if let Some(text) = empty {
+                    draw_empty(cd.nmcd.hdr.hwndFrom, cd.nmcd.hdc, text);
+                }
+                CDRF_DODEFAULT
+            }
+            _ => CDRF_DODEFAULT,
+        };
+        LRESULT(reply as isize)
+    }
+}
+
+unsafe fn draw_empty(lv: HWND, hdc: HDC, text: &str) {
+    unsafe {
+        let c = ThemeColors::new(theme_is_dark());
+        let mut body = RECT::default();
+        let _ = GetClientRect(lv, &mut body);
+        let header =
+            HWND(SendMessageW(lv, LVM_GETHEADER, Some(WPARAM(0)), Some(LPARAM(0))).0 as *mut _);
+        let mut head = RECT::default();
+        let _ = GetClientRect(header, &mut head);
+        body.top += head.bottom;
+        FillRect(hdc, &body, cached_brush(c.card_bg));
+        body.left += sc(24);
+        body.right -= sc(24);
+        let mut text: Vec<u16> = text.encode_utf16().collect();
+        let flags = wrap_flags(current_lang()) | DT_CENTER;
+        let mut size = body;
+        let _ = DrawTextW(hdc, &mut text.clone(), &mut size, flags | DT_CALCRECT);
+        body.top += ((body.bottom - body.top) - (size.bottom - size.top)).max(0) * 2 / 5;
+        let _ = SetTextColor(hdc, c.text_secondary);
+        let _ = SetBkMode(hdc, TRANSPARENT);
+        let _ = DrawTextW(hdc, &mut text, &mut body, flags);
     }
 }
 
@@ -492,7 +640,6 @@ pub(crate) unsafe fn on_notify(lparam: LPARAM) -> Option<LRESULT> {
             return None;
         }
         match hdr.code {
-            LVN_GETEMPTYMARKUP => Some(empty_markup(lparam, strings(current_lang()).history_empty)),
             LVN_GETDISPINFOW => {
                 let info = &mut *(lparam.0 as *mut NMLVDISPINFOW);
                 if (info.item.mask & LVIF_TEXT).0 != 0
@@ -511,23 +658,14 @@ pub(crate) unsafe fn on_notify(lparam: LPARAM) -> Option<LRESULT> {
                 Some(LRESULT(0))
             }
             NM_CUSTOMDRAW => {
-                let cd = &mut *(lparam.0 as *mut NMLVCUSTOMDRAW);
-                if cd.nmcd.dwDrawStage == CDDS_PREPAINT {
-                    return Some(LRESULT(CDRF_NOTIFYITEMDRAW as isize));
-                }
-                if cd.nmcd.dwDrawStage == CDDS_ITEMPREPAINT {
-                    let highlight = STATE
-                        .lock()
-                        .unwrap()
-                        .rows
-                        .get(cd.nmcd.dwItemSpec)
-                        .is_some_and(|r| r.highlight);
-                    if highlight {
-                        cd.clrText = ThemeColors::new(theme_is_dark()).warn;
-                        return Some(LRESULT(CDRF_NEWFONT as isize));
-                    }
-                }
-                Some(LRESULT(CDRF_DODEFAULT as isize))
+                let st = STATE.lock().unwrap();
+                let empty = st
+                    .rows
+                    .is_empty()
+                    .then(|| strings(current_lang()).history_empty);
+                Some(list_custom_draw(lparam, empty, |i| {
+                    st.rows.get(i).is_some_and(|r| r.highlight)
+                }))
             }
             _ => None,
         }

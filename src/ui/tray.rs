@@ -1,6 +1,6 @@
 //! System-tray icon, its tooltip/balloon, and its context menu.
 
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 
 use windows::{
     Win32::{
@@ -17,7 +17,7 @@ use windows::{
 };
 
 use super::{commands, hotkeys, ids::*, state::current_lang, text::to_wide};
-use crate::i18n::strings;
+use crate::i18n::{Strings, fill, strings};
 
 /// What the tray icon and tooltip show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +28,8 @@ pub(crate) enum TrayState {
 }
 
 static STATE: AtomicU8 = AtomicU8::new(TrayState::On as u8);
+/// Presses blocked today, shown under the state in the tooltip.
+static TODAY: AtomicU64 = AtomicU64::new(0);
 
 fn state() -> TrayState {
     match STATE.load(Ordering::Relaxed) {
@@ -61,12 +63,37 @@ fn base(hwnd: HWND) -> NOTIFYICONDATAW {
     }
 }
 
-fn current_tip() -> &'static str {
-    let s = strings(current_lang());
-    match state() {
+/// The state, plus today's count once something was blocked today.
+fn tip_for(s: &Strings, state: TrayState, blocked_today: u64) -> String {
+    let base = match state {
         TrayState::On => s.tray_tip_on,
         TrayState::Paused => s.tray_tip_paused,
         TrayState::Off => s.tray_tip_off,
+    };
+    if blocked_today == 0 {
+        base.to_string()
+    } else {
+        format!(
+            "{base}\n{}",
+            fill(s.tray_today_fmt, &[&blocked_today.to_string()])
+        )
+    }
+}
+
+fn current_tip() -> String {
+    tip_for(
+        strings(current_lang()),
+        state(),
+        TODAY.load(Ordering::Relaxed),
+    )
+}
+
+/// Update today's blocked count; the icon is touched only when it changed.
+pub(crate) unsafe fn set_blocked_today(hwnd: HWND, blocked: u64) {
+    unsafe {
+        if TODAY.swap(blocked, Ordering::Relaxed) != blocked {
+            refresh_tip(hwnd);
+        }
     }
 }
 
@@ -98,7 +125,7 @@ pub(crate) unsafe fn add_tray(hwnd: HWND) {
             hIcon: icon,
             ..base(hwnd)
         };
-        copy_wide(&mut nid.szTip, current_tip());
+        copy_wide(&mut nid.szTip, &current_tip());
         let _ = Shell_NotifyIconW(NIM_ADD, &nid);
     }
 }
@@ -116,7 +143,7 @@ pub(crate) unsafe fn refresh_tip(hwnd: HWND) {
             uFlags: NIF_TIP,
             ..base(hwnd)
         };
-        copy_wide(&mut nid.szTip, current_tip());
+        copy_wide(&mut nid.szTip, &current_tip());
         let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
     }
 }
@@ -131,7 +158,7 @@ pub(crate) unsafe fn set_state(hwnd: HWND, st: TrayState) {
             hIcon: icon_for(st),
             ..base(hwnd)
         };
-        copy_wide(&mut nid.szTip, current_tip());
+        copy_wide(&mut nid.szTip, &current_tip());
         let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
     }
 }
@@ -241,6 +268,26 @@ pub(crate) unsafe fn show_tray_menu(hwnd: HWND) {
         let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
         if picked.0 != 0 {
             commands::run(hwnd, picked.0 as usize);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::i18n::Language;
+
+    #[test]
+    fn tooltip_adds_todays_count_and_fits_the_shell_buffer() {
+        for &lang in Language::ALL {
+            let s = strings(lang);
+            assert_eq!(tip_for(s, TrayState::On, 0), s.tray_tip_on);
+            for state in [TrayState::On, TrayState::Paused, TrayState::Off] {
+                let tip = tip_for(s, state, u64::MAX);
+                assert!(tip.contains(&u64::MAX.to_string()), "{tip}");
+                // NOTIFYICONDATAW::szTip holds 128 UTF-16 units with the NUL.
+                assert!(tip.encode_utf16().count() < 128, "{tip}");
+            }
         }
     }
 }

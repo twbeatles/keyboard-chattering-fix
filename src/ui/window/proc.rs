@@ -7,7 +7,7 @@ use windows::Win32::{
 };
 
 use super::super::{
-    commands, foreground, history,
+    commands, flash, foreground, history,
     ids::*,
     keys_page,
     layout::Page,
@@ -16,6 +16,7 @@ use super::super::{
     settings_form::{self},
     state::SAVED,
     stats::update_stats,
+    tooltip,
     tray::{add_tray, remove_tray, show_tray_menu},
     update,
     widgets::draw_item,
@@ -88,6 +89,7 @@ pub(super) unsafe extern "system" fn wndproc(
                 apply_control_themes(hwnd);
                 history::apply_theme(hwnd);
                 keys_page::apply_theme(hwnd);
+                tooltip::apply_theme();
                 let _ = RedrawWindow(
                     Some(hwnd),
                     None,
@@ -126,6 +128,8 @@ pub(super) unsafe extern "system" fn wndproc(
                 update_stats(hwnd);
                 history::refresh(hwnd, false);
                 keys_page::refresh(hwnd, false);
+                keys_page::refresh_home(hwnd, false);
+                flash::tick(hwnd);
                 settings_form::tick(hwnd);
                 settings_form::autosave_tick();
                 LRESULT(0)

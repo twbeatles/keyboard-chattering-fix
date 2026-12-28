@@ -3,12 +3,21 @@
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, WPARAM},
-        UI::{Controls::EM_SETCUEBANNER, WindowsAndMessaging::*},
+        Graphics::Gdi::InvalidateRect,
+        UI::WindowsAndMessaging::*,
     },
     core::PCWSTR,
 };
 
-use super::{history, ids::*, keys_page, layout::SPECS, menu, state::current_lang, stats, tray};
+use super::{
+    acc, cue, flash, history,
+    ids::*,
+    keys_page,
+    layout::{SPECS, spec},
+    menu,
+    state::current_lang,
+    stats, tooltip, tray,
+};
 use crate::{
     config,
     i18n::{Language, fill, strings},
@@ -23,6 +32,10 @@ pub(crate) unsafe fn set_text(parent: HWND, id: i32, s: &str) {
         if let Ok(h) = GetDlgItem(Some(parent), id) {
             let v = to_wide(s);
             let _ = SetWindowTextW(h, PCWSTR(v.as_ptr()));
+            // `SS_OWNERDRAW` text is not repainted by every path.
+            if spec(id).is_some_and(|s| s.kind.is_wrapped()) {
+                let _ = InvalidateRect(Some(h), None, false);
+            }
         }
     }
 }
@@ -73,20 +86,6 @@ pub(crate) unsafe fn combo_sel(parent: HWND, id: i32) -> usize {
     }
 }
 
-unsafe fn set_cue(parent: HWND, id: i32, cue: &str) {
-    unsafe {
-        if let Ok(h) = GetDlgItem(Some(parent), id) {
-            let v = to_wide(cue);
-            SendMessageW(
-                h,
-                EM_SETCUEBANNER,
-                Some(WPARAM(0)),
-                Some(LPARAM(v.as_ptr() as isize)),
-            );
-        }
-    }
-}
-
 /// Footer text depends on the close-to-tray choice.
 pub(crate) unsafe fn refresh_footer(hwnd: HWND, close_to_tray: bool) {
     unsafe {
@@ -103,6 +102,7 @@ pub(crate) unsafe fn refresh_footer(hwnd: HWND, close_to_tray: bool) {
 /// Re-apply every visible string for the active language.
 pub(crate) unsafe fn apply_language(hwnd: HWND) {
     unsafe {
+        flash::forget_all();
         let s = strings(current_lang());
         let caption = to_wide("Keyboard Chatter Fix");
         let _ = SetWindowTextW(hwnd, PCWSTR(caption.as_ptr()));
@@ -120,11 +120,11 @@ pub(crate) unsafe fn apply_language(hwnd: HWND) {
         let mut options: Vec<&str> = vec![s.language_auto];
         options.extend(Language::ALL.iter().map(|l| l.native_name()));
         fill_combo(hwnd, ID_COMBO_LANG, &options, lang);
-        set_cue(hwnd, ID_EDIT_SOUND_FILE, s.sound_file_cue);
-        set_cue(hwnd, ID_EDIT_AUTO_APPS, s.auto_apps_cue);
-        set_cue(hwnd, ID_EDIT_APP_PROFILES, s.auto_profiles_cue);
-        set_cue(hwnd, ID_EDIT_HOTKEY_TOGGLE, s.hotkey_toggle_cue);
-        set_cue(hwnd, ID_EDIT_HOTKEY_CLEAN, s.hotkey_clean_cue);
+        cue::set(hwnd, ID_EDIT_SOUND_FILE, s.sound_file_cue);
+        cue::set(hwnd, ID_EDIT_AUTO_APPS, s.auto_apps_cue);
+        cue::set(hwnd, ID_EDIT_APP_PROFILES, s.auto_profiles_cue);
+        cue::set(hwnd, ID_EDIT_HOTKEY_TOGGLE, s.hotkey_toggle_cue);
+        cue::set(hwnd, ID_EDIT_HOTKEY_CLEAN, s.hotkey_clean_cue);
 
         let close_to_tray = super::state::SAVED
             .get()
@@ -132,6 +132,8 @@ pub(crate) unsafe fn apply_language(hwnd: HWND) {
             .unwrap_or(true);
         refresh_footer(hwnd, close_to_tray);
 
+        acc::apply_language(hwnd);
+        tooltip::apply_language(hwnd);
         menu::install(hwnd);
         history::apply_language(hwnd);
         keys_page::apply_language(hwnd);

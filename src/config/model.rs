@@ -196,6 +196,15 @@ impl Settings {
         self.alerted.retain(|(date, _)| kept.contains(date));
     }
 
+    /// Presses blocked on `day` (YYYYMMDD) as far as they have been saved.
+    pub fn blocked_on(&self, day: u32) -> u64 {
+        self.day_history
+            .iter()
+            .filter(|e| e.date == day)
+            .map(|e| e.blocked.iter().sum::<u64>())
+            .sum()
+    }
+
     /// Hand the saved counters and measured gaps to a new filter (startup).
     pub fn restore_live_stats(&self, d: &mut Debouncer) {
         d.total_presses = self.total_presses;
@@ -278,6 +287,10 @@ mod tests {
         let mut restarted = Debouncer::new(50);
         s.restore_live_stats(&mut restarted);
         assert_eq!(restarted.per_key_blocked[0x41], 1);
+        // Today's count lives in the settings after a save, not in both.
+        let today = today_yyyymmdd();
+        assert_eq!((s.blocked_on(today), d.blocked_on(today)), (1, 0));
+        assert_eq!(s.blocked_on(today + 1), 0);
         assert_eq!(restarted.gap_histogram(0x41), d.gap_histogram(0x41));
     }
 

@@ -29,7 +29,7 @@ fn paused_for_an_app_shows_paused_badge_and_why() {
     };
     let r = render_stats(strings(Language::En), &snap);
     assert!(r.paused && !r.active && r.enabled);
-    assert_eq!(r.badge, "◐ Paused");
+    assert_eq!(r.badge, "Paused");
     assert!(r.note.contains("game.exe"), "{}", r.note);
     let full = StatsSnapshot {
         pause: Some(Pause::Fullscreen("video.exe".into())),
@@ -47,7 +47,7 @@ fn paused_for_an_app_shows_paused_badge_and_why() {
     };
     assert_eq!(
         render_stats(strings(Language::En), &off).badge,
-        "○ Protection off"
+        "Protection off"
     );
     assert!(diff_stats(&render_stats(strings(Language::En), &idle_snapshot()), &r).note);
 }
@@ -79,7 +79,7 @@ fn notes_cover_elevated_windows_and_hook_restarts() {
 fn render_idle_shows_placeholders() {
     let r = render_stats(strings(Language::Ko), &idle_snapshot());
     assert!(!r.cleaning);
-    assert_eq!(r.badge, "● 보호 켜짐");
+    assert_eq!(r.badge, "보호 켜짐");
     assert_eq!(r.total, "0");
     assert_eq!(r.blocked, "0");
     assert_eq!(r.ratio, "0.0%");
@@ -145,7 +145,7 @@ fn render_cleaning_mode_and_paused_badge() {
     assert!(!r.enabled);
     // Every key is blocked while cleaning, whatever the switch says: the
     // badge must say so instead of "Protection off".
-    assert_eq!(r.badge, "◆ Cleaning");
+    assert_eq!(r.badge, "Cleaning");
 }
 
 #[test]
@@ -159,7 +159,7 @@ fn failed_hook_shows_off_but_keeps_the_switch_on() {
     let r = render_stats(strings(Language::En), &snap);
     assert!(r.enabled);
     assert!(!r.active);
-    assert_eq!(r.badge, "○ Protection off");
+    assert_eq!(r.badge, "Protection off");
     let healthy = render_stats(strings(Language::En), &idle_snapshot());
     assert!(diff_stats(&healthy, &r).status);
 }

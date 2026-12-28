@@ -8,12 +8,17 @@
 
 use super::super::ids::*;
 
+use super::super::{
+    keys::vk_name,
+    paint::{create_font, font_spec},
+    widgets::wrap_flags,
+};
 use super::kinds::{Kind, Spec};
 use super::page::{CLEANING, CLIENT_H, CLIENT_W, Page};
 use super::query::{cards, is_visible, spec};
 use super::specs::{SPECS, TAB_TRACK};
 use super::state::{MIN_LAYOUT_DPI, fit_layout_dpi, sc, set_dpi};
-use crate::i18n::{Language, strings};
+use crate::i18n::{Language, fill, strings};
 
 #[test]
 fn control_ids_are_unique() {
@@ -199,4 +204,206 @@ fn tab_cycling_follows_the_tabs_on_screen() {
     assert_eq!(Page::Advanced.cycle(true), Page::Home);
     assert_eq!(Page::Home.cycle(false), Page::Advanced);
     assert_eq!(Page::Settings.cycle(false), Page::Keys);
+}
+
+/// Texts put into a control at run time, with the longest values they are
+/// expected to carry.
+fn dynamic_texts(lang: Language) -> Vec<(i32, String)> {
+    let s = strings(lang);
+    let key = "Page Down";
+    let mut texts = vec![
+        (ID_PILL, s.status_on.to_string()),
+        (ID_PILL, s.status_off.to_string()),
+        (ID_PILL, s.status_paused.to_string()),
+        (ID_PILL, s.status_cleaning.to_string()),
+        (ID_HOME_NOTE, s.home_desc.to_string()),
+        (ID_HOME_NOTE, s.note_elevated.to_string()),
+        (ID_HOME_NOTE, fill(s.note_paused_until_fmt, &["23:59"])),
+        (
+            ID_HOME_NOTE,
+            fill(s.note_suspended_fmt, &["LeagueClient.exe"]),
+        ),
+        (
+            ID_HOME_NOTE,
+            fill(s.note_fullscreen_fmt, &["LeagueClient.exe"]),
+        ),
+        (ID_HOME_NOTE, fill(s.note_hook_restarted_fmt, &["23:59"])),
+        (ID_STAT_LAST, fill(s.last_blocked_fmt, &[key, "1000"])),
+        (
+            ID_STAT_TOP,
+            fill(s.top_chattered_fmt, &[key, "12,345", "10.5"]),
+        ),
+        (ID_HOME_RECO, s.home_reco_wait.to_string()),
+        (ID_HOME_RECO, s.home_reco_ok.to_string()),
+        (ID_CLEAN_REMAIN, fill(s.clean_remaining_fmt, &["60:00"])),
+        (ID_KEYS_ADVICE, s.advice_pick.to_string()),
+        (ID_KEYS_ADVICE, fill(s.advice_ok_fmt, &[key])),
+        (ID_KEYS_ADVICE, fill(s.advice_overlap_fmt, &[key])),
+        (ID_KEYS_ADVICE, fill(s.advice_need_fmt, &[key, "10", "100"])),
+        (
+            ID_KEYS_ADVICE,
+            fill(s.advice_suggest_fmt, &[key, "100", "100", "120"]),
+        ),
+        (ID_KEYS_ADVICE, fill(s.key_default_fmt, &[key, "1000 ms"])),
+        (
+            ID_KEYS_ADVICE,
+            fill(s.key_saved_fmt, &[key, s.threshold_off]),
+        ),
+        (ID_SAVE_STATUS, s.status_dirty.to_string()),
+        (ID_SAVE_STATUS, s.status_saved.to_string()),
+        (
+            ID_SAVE_STATUS,
+            fill(
+                s.status_saved_adjusted_fmt,
+                &[&format!("{} 1000", s.card_threshold)],
+            ),
+        ),
+        (ID_FOOTER, fill(s.footer_tray, &["0.10.10"])),
+        (ID_FOOTER, fill(s.footer_exit, &["0.10.10"])),
+        (ID_REPEAT_KEYS, s.repeat_keys_none.to_string()),
+    ];
+    for names in [s.home_reco_suggest_fmt, s.home_reco_overlap_fmt] {
+        let keys = fill(s.more_keys_fmt, &["Page Down, Space, Enter", "12"]);
+        texts.push((ID_HOME_RECO, fill(names, &[&keys])));
+    }
+    for note in [
+        s.history_note_blocked,
+        s.history_note_all_off,
+        s.history_note_all_on,
+        s.history_note_keys,
+    ] {
+        let count = fill(s.history_count_fmt, &["5000"]);
+        texts.push((ID_HIST_INFO, format!("{count} · {note}")));
+    }
+    // The keys on the list by default are the ones the button is used for.
+    let keys = &crate::config::Settings::default().repeat_keys;
+    let names: Vec<String> = (0..=255u8)
+        .filter(|&vk| keys[vk as usize])
+        .map(vk_name)
+        .collect();
+    assert!(!names.is_empty());
+    texts.push((
+        ID_REPEAT_KEYS,
+        fill(s.repeat_keys_fmt, &[&names.join(", ")]),
+    ));
+    for name in &names {
+        for template in [s.repeat_add_fmt, s.repeat_remove_fmt] {
+            texts.push((ID_BTN_REPEAT_KEY, fill(template, &[name])));
+        }
+    }
+    texts
+}
+
+/// Every text fits its control in every language, measured with the fonts
+/// the window uses. A language whose font is not installed is skipped: the
+/// substitute's widths would say nothing.
+#[test]
+fn every_text_fits_its_control_in_every_language() {
+    use windows::Win32::Graphics::Gdi::*;
+    unsafe {
+        let hdc = CreateCompatibleDC(None);
+        let mut problems = Vec::new();
+        let mut checked = 0;
+        for &lang in Language::ALL {
+            let family = match lang {
+                Language::Ko => "Malgun Gothic",
+                Language::En => "Segoe UI",
+                Language::Ja => "Yu Gothic UI",
+            };
+            if !font_installed(hdc, family) {
+                continue;
+            }
+            let s = strings(lang);
+            let texts = SPECS
+                .iter()
+                .filter_map(|spec| spec.text.map(|t| (spec.id, t(s).to_string())))
+                .chain(dynamic_texts(lang));
+            for (id, text) in texts {
+                let spec = spec(id).unwrap();
+                let (_, _, w, h) = spec.rect;
+                let (px, weight) = font_spec(spec.kind);
+                let font = create_font(px, weight);
+                let old = SelectObject(hdc, font.into());
+                let mut units: Vec<u16> = text.encode_utf16().collect();
+                let mut size = windows::Win32::Foundation::RECT {
+                    right: w,
+                    ..Default::default()
+                };
+                let flags = if spec.kind.is_wrapped() {
+                    wrap_flags(lang)
+                } else {
+                    DT_SINGLELINE | DT_NOPREFIX
+                };
+                let _ = DrawTextW(hdc, &mut units, &mut size, flags | DT_CALCRECT);
+                SelectObject(hdc, old);
+                let _ = DeleteObject(font.into());
+                // Room taken by what is drawn beside the text.
+                let margin = match spec.kind {
+                    Kind::Toggle | Kind::ToggleLarge => 40 + 12,
+                    Kind::Pill => 15 + 16,
+                    Kind::Button | Kind::Primary => 8,
+                    Kind::Tab => 10,
+                    _ => 0,
+                };
+                checked += 1;
+                if size.right > w - margin || size.bottom > h {
+                    problems.push(format!(
+                        "{lang:?} id {id}: {}x{} in {}x{h}: {text}",
+                        size.right,
+                        size.bottom,
+                        w - margin
+                    ));
+                }
+            }
+        }
+        let _ = DeleteDC(hdc);
+        assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+        // Segoe UI ships with every Windows this runs on.
+        assert!(checked > 0);
+    }
+}
+
+fn font_installed(hdc: windows::Win32::Graphics::Gdi::HDC, family: &str) -> bool {
+    use windows::Win32::Graphics::Gdi::*;
+    unsafe {
+        let name: Vec<u16> = family.encode_utf16().chain([0]).collect();
+        let font = CreateFontW(
+            -12,
+            0,
+            0,
+            0,
+            400,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET,
+            OUT_DEFAULT_PRECIS,
+            CLIP_DEFAULT_PRECIS,
+            CLEARTYPE_QUALITY,
+            0,
+            windows::core::PCWSTR(name.as_ptr()),
+        );
+        let old = SelectObject(hdc, font.into());
+        let mut face = [0u16; 64];
+        let len = GetTextFaceW(hdc, Some(&mut face)) as usize;
+        SelectObject(hdc, old);
+        let _ = DeleteObject(font.into());
+        let face = String::from_utf16_lossy(&face[..len.saturating_sub(1).min(64)]);
+        // The localized name of Malgun Gothic on Korean Windows.
+        face == family || (family == "Malgun Gothic" && face == "맑은 고딕")
+    }
+}
+
+#[test]
+fn tab_order_follows_the_screen_on_every_page() {
+    for page in Page::ALL {
+        let mut last = 0;
+        for s in SPECS {
+            // Controls on one row differ by a few pixels; rows by more.
+            if s.scope == page.bit() && !s.kind.is_static() {
+                assert!(s.rect.1 + 12 > last, "id {} comes too late", s.id);
+                last = last.max(s.rect.1);
+            }
+        }
+    }
 }

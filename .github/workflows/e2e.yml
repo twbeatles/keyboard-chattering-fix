@@ -24,7 +24,7 @@ jobs:
       - name: UI language selection
         shell: pwsh
         run: powershell -ExecutionPolicy Bypass -File .\scripts\e2e\language_e2e.ps1
-      - name: Window fit, hotkey capture, unsaved-edit guard, cleaning countdown
+      - name: Window fit, hotkey capture, unsaved-edit guard, cleaning countdown, Keys tab feedback
         shell: pwsh
         run: powershell -ExecutionPolicy Bypass -File .\scripts\e2e\ui_e2e.ps1
       - name: Update swap with the freshly built helper

@@ -12,7 +12,7 @@ use std::time::Duration;
 use super::clock::{Clock, DAY_MS, civil_from_days, days_from_civil};
 use super::csv::{csv_field, render_csv};
 use super::rows::{KeyTotals, render_events, render_info, render_keys};
-use super::table::columns;
+use super::table::{column_widths, columns};
 use super::view::HistoryView;
 use crate::i18n::Language;
 
@@ -221,4 +221,17 @@ fn column_count_matches_rendered_cells() {
     assert_eq!(columns(s, HistoryView::All).len(), events[0].cells.len());
     let keys = render_keys(s, &totals(), "");
     assert_eq!(columns(s, HistoryView::Keys).len(), keys[0].cells.len());
+}
+
+#[test]
+fn key_column_takes_the_remaining_width() {
+    // Room left over goes to the fill column, nothing scrolls sideways.
+    assert_eq!(column_widths(400, &[60, 70, 80], 1), [60, 260, 80]);
+    // Content wider than the list: nothing is cut below its own width.
+    assert_eq!(column_widths(200, &[60, 70, 80], 1), [60, 70, 80]);
+    // Every view has exactly one such column.
+    for view in [HistoryView::All, HistoryView::Keys] {
+        let cols = columns(strings(Language::En), view);
+        assert_eq!(cols.iter().filter(|c| c.fill).count(), 1);
+    }
 }

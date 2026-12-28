@@ -11,22 +11,26 @@ use std::sync::{Mutex, atomic::Ordering};
 
 use windows::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-    UI::{Controls::*, WindowsAndMessaging::*},
+    UI::{
+        Controls::*,
+        Input::KeyboardAndMouse::{EnableWindow, GetFocus, SetFocus},
+        WindowsAndMessaging::*,
+    },
 };
 
 use super::super::{
     dialog::msg_box,
-    history::{empty_markup, write_cell},
+    flash::{self, Tone},
+    history::{list_custom_draw, write_cell},
     ids::*,
     keys::vk_name,
-    paint::{ThemeColors, theme_is_dark},
     settings_form,
     state::{SAVED, current_lang},
     text::{combo_sel, get_text, set_text},
 };
 use super::model::{
     ComparePoint, RevertAction, advice_line, changes_text, compare_points, compare_text,
-    prefill_ms, repeat_keys_line, revert_action, suggested_changes,
+    prefill_ms, repeat_keys_line, revert_action, suggested_changes, window_text,
 };
 use super::table::{STATE, SUPPRESS_SELECT, invalidate, list, picker_vks, refresh, take_snapshot};
 use crate::{
@@ -88,7 +92,7 @@ pub(super) unsafe fn update_advice(hwnd: HWND) {
             st.advice_text = text.clone();
             text
         };
-        set_text(hwnd, ID_KEYS_ADVICE, &text);
+        flash::write(hwnd, ID_KEYS_ADVICE, &text);
     }
 }
 
@@ -122,7 +126,10 @@ pub(crate) unsafe fn select_key(hwnd: HWND, vk: u8, sync_list: bool) {
         if sync_list {
             select_row(hwnd, row);
         }
+        // Another key: a message about the previous one is out of place.
+        flash::cancel(hwnd, ID_KEYS_ADVICE);
         update_advice(hwnd);
+        update_repeat_button(hwnd);
     }
 }
 
@@ -151,20 +158,53 @@ pub(super) unsafe fn after_change(hwnd: HWND, vk: u8, written: bool) {
     }
 }
 
+/// The number in `edit`; anything else is explained in the hint line
+/// `hint`, with the focus back in the box.
+unsafe fn read_ms(hwnd: HWND, edit: i32, hint: i32, min: u64) -> Option<u64> {
+    unsafe {
+        if let Ok(ms) = get_text(hwnd, edit).parse::<u64>() {
+            return Some(ms);
+        }
+        let s = strings(current_lang());
+        let text = fill(s.value_range_fmt, &[&min.to_string(), "1000"]);
+        flash::show(hwnd, hint, Tone::Problem, &text);
+        if let Ok(h) = GetDlgItem(Some(hwnd), edit) {
+            let _ = SetFocus(Some(h));
+            SendMessageW(h, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1)));
+        }
+        None
+    }
+}
+
+/// Show the window `vk` now has, in the edit box and as feedback
+/// (`template`: key, window).
+unsafe fn confirm_window(hwnd: HWND, vk: u8, template: &str) {
+    unsafe {
+        let s = strings(current_lang());
+        let ms = compare_point(vk).map_or(0, |p| p.threshold_ms);
+        // Not the suggestion that picking a key fills in: what was saved.
+        set_text(hwnd, ID_KEYS_EDIT, &ms.to_string());
+        let text = fill(template, &[&vk_name(vk), &window_text(s, ms)]);
+        flash::show(hwnd, ID_KEYS_ADVICE, Tone::Done, &text);
+    }
+}
+
 /// "Apply": give the picked key the window in the edit box.
 pub(crate) unsafe fn apply_override(hwnd: HWND) {
     unsafe {
         let Some(vk) = picked_vk(hwnd) else {
             return;
         };
-        let Ok(ms) = get_text(hwnd, ID_KEYS_EDIT).parse::<u64>() else {
-            let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONWARNING);
+        let Some(ms) = read_ms(hwnd, ID_KEYS_EDIT, ID_KEYS_ADVICE, 0) else {
             return;
         };
         let written = settings_form::set_key_override(vk, Some(ms));
         // The live value (clamped) is what a running comparison must match.
         compare_note_applied(vk, live_override(vk));
         after_change(hwnd, vk, written);
+        if written {
+            confirm_window(hwnd, vk, strings(current_lang()).key_saved_fmt);
+        }
     }
 }
 
@@ -177,15 +217,29 @@ pub(crate) unsafe fn clear_override(hwnd: HWND) {
         let written = settings_form::set_key_override(vk, None);
         compare_note_applied(vk, live_override(vk));
         after_change(hwnd, vk, written);
+        if written {
+            confirm_window(hwnd, vk, strings(current_lang()).key_default_fmt);
+        }
     }
 }
 
-/// "Clear stats": forget the picked key's counters and measured gaps.
+/// "Clear stats": forget the picked key's counters and measured gaps, after
+/// a confirmation naming the key (it cannot be undone).
 pub(crate) unsafe fn clear_key_stats(hwnd: HWND) {
     unsafe {
         let Some(vk) = picked_vk(hwnd) else {
             return;
         };
+        let s = strings(current_lang());
+        let answer = msg_box(
+            hwnd,
+            s.key_stats_btn,
+            &fill(s.clear_key_confirm_fmt, &[&vk_name(vk)]),
+            MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
+        );
+        if answer != IDYES {
+            return;
+        }
         if let Some(shared) = SHARED.get() {
             shared.lock().unwrap().debouncer.clear_key_stats(vk);
         }
@@ -204,6 +258,10 @@ pub(crate) unsafe fn clear_key_stats(hwnd: HWND) {
         }
         let written = settings_form::persist_live();
         after_change(hwnd, vk, written);
+        if written {
+            let text = fill(s.key_cleared_fmt, &[&vk_name(vk)]);
+            flash::show(hwnd, ID_KEYS_ADVICE, Tone::Done, &text);
+        }
     }
 }
 
@@ -265,6 +323,10 @@ struct CompareSession {
 }
 
 static COMPARE: Mutex<Option<CompareSession>> = Mutex::new(None);
+
+pub(crate) fn compare_running() -> bool {
+    COMPARE.lock().unwrap().is_some()
+}
 
 /// The live per-key override (`None` = the key follows the global window).
 fn live_override(vk: u8) -> Option<u64> {
@@ -416,8 +478,7 @@ pub(crate) unsafe fn compare_finish(hwnd: HWND) {
 /// Mouse "Apply": the window of every button without its own.
 pub(crate) unsafe fn apply_mouse_threshold(hwnd: HWND) {
     unsafe {
-        let Ok(ms) = get_text(hwnd, ID_MOUSE_MS_EDIT).parse::<u64>() else {
-            let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONWARNING);
+        let Some(ms) = read_ms(hwnd, ID_MOUSE_MS_EDIT, ID_MOUSE_HINT, 1) else {
             return;
         };
         let (ms, written) = settings_form::set_mouse_threshold(ms);
@@ -425,8 +486,11 @@ pub(crate) unsafe fn apply_mouse_threshold(hwnd: HWND) {
         set_text(hwnd, ID_MOUSE_MS_EDIT, &ms.to_string());
         invalidate();
         refresh(hwnd, true);
-        if !written {
-            let s = strings(current_lang());
+        let s = strings(current_lang());
+        if written {
+            let text = fill(s.mouse_saved_fmt, &[&ms.to_string()]);
+            flash::show(hwnd, ID_MOUSE_HINT, Tone::Done, &text);
+        } else {
             msg_box(hwnd, s.title, s.save_failed, MB_OK | MB_ICONWARNING);
         }
     }
@@ -451,11 +515,36 @@ unsafe fn after_repeat_change(hwnd: HWND, written: bool) {
 /// The line under the repeat-tap controls naming the keys on the list.
 pub(crate) unsafe fn show_repeat_keys(hwnd: HWND, keys: &KeySet) {
     unsafe {
-        set_text(
+        flash::write(
             hwnd,
             ID_REPEAT_KEYS,
             &repeat_keys_line(strings(current_lang()), keys),
         );
+        update_repeat_button(hwnd);
+    }
+}
+
+/// The add/remove button says what it would do to which key, and is off for
+/// keys that cannot be on the list (mouse buttons and Shift/Ctrl have
+/// windows of their own).
+unsafe fn update_repeat_button(hwnd: HWND) {
+    unsafe {
+        let Some(vk) = picked_vk(hwnd) else {
+            return;
+        };
+        let listed = SAVED
+            .get()
+            .is_some_and(|s| s.lock().unwrap().repeat_keys[vk as usize]);
+        let s = strings(current_lang());
+        let template = if listed {
+            s.repeat_remove_fmt
+        } else {
+            s.repeat_add_fmt
+        };
+        set_text(hwnd, ID_BTN_REPEAT_KEY, &fill(template, &[&vk_name(vk)]));
+        if let Ok(button) = GetDlgItem(Some(hwnd), ID_BTN_REPEAT_KEY) {
+            let _ = EnableWindow(button, can_be_repeat_key(vk as usize));
+        }
     }
 }
 
@@ -469,14 +558,18 @@ pub(crate) unsafe fn on_repeat_toggled(hwnd: HWND, on: bool) {
 /// Repeat-tap "Apply": the cap in the edit box.
 pub(crate) unsafe fn apply_repeat_cap(hwnd: HWND) {
     unsafe {
-        let Ok(ms) = get_text(hwnd, ID_REPEAT_EDIT).parse::<u64>() else {
-            let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONWARNING);
+        let Some(ms) = read_ms(hwnd, ID_REPEAT_EDIT, ID_REPEAT_KEYS, 1) else {
             return;
         };
+        let ms = ms.clamp(1, 1000);
         let written = settings_form::set_repeat_tap(|s| s.repeat_cap_ms = ms);
         // Show the value in use (clamped to 1–1000).
-        set_text(hwnd, ID_REPEAT_EDIT, &ms.clamp(1, 1000).to_string());
+        set_text(hwnd, ID_REPEAT_EDIT, &ms.to_string());
         after_repeat_change(hwnd, written);
+        if written {
+            let text = fill(strings(current_lang()).repeat_saved_fmt, &[&ms.to_string()]);
+            flash::show(hwnd, ID_REPEAT_KEYS, Tone::Done, &text);
+        }
     }
 }
 
@@ -487,10 +580,10 @@ pub(crate) unsafe fn toggle_repeat_key(hwnd: HWND) {
             return;
         };
         if !can_be_repeat_key(vk as usize) {
-            // Mouse buttons and Shift/Ctrl have windows of their own.
-            let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONWARNING);
             return;
         }
+        // The line under the button is about to name the new list.
+        flash::cancel(hwnd, ID_REPEAT_KEYS);
         let written = settings_form::set_repeat_tap(|s| {
             s.repeat_keys[vk as usize] = !s.repeat_keys[vk as usize];
         });
@@ -498,18 +591,16 @@ pub(crate) unsafe fn toggle_repeat_key(hwnd: HWND) {
     }
 }
 
-/// Enter on the Keys tab applies the field it was pressed in.
+/// Enter on the Keys tab applies the field it was pressed in (nothing when
+/// the focus is on a switch, a tab, or the list).
 pub(crate) unsafe fn on_enter(hwnd: HWND) {
     unsafe {
-        let focused = |id| {
-            GetDlgItem(Some(hwnd), id)
-                .is_ok_and(|edit| windows::Win32::UI::Input::KeyboardAndMouse::GetFocus() == edit)
-        };
+        let focused = |id| GetDlgItem(Some(hwnd), id).is_ok_and(|h| GetFocus() == h);
         if focused(ID_MOUSE_MS_EDIT) {
             apply_mouse_threshold(hwnd);
         } else if focused(ID_REPEAT_EDIT) {
             apply_repeat_cap(hwnd);
-        } else {
+        } else if focused(ID_KEYS_EDIT) || focused(ID_KEYS_COMBO) {
             apply_override(hwnd);
         }
     }
@@ -541,7 +632,6 @@ pub(crate) unsafe fn on_notify(hwnd: HWND, lparam: LPARAM) -> Option<LRESULT> {
             return None;
         }
         match hdr.code {
-            LVN_GETEMPTYMARKUP => Some(empty_markup(lparam, strings(current_lang()).keys_empty)),
             LVN_GETDISPINFOW => {
                 let info = &mut *(lparam.0 as *mut NMLVDISPINFOW);
                 if (info.item.mask & LVIF_TEXT).0 != 0
@@ -560,23 +650,14 @@ pub(crate) unsafe fn on_notify(hwnd: HWND, lparam: LPARAM) -> Option<LRESULT> {
                 Some(LRESULT(0))
             }
             NM_CUSTOMDRAW => {
-                let cd = &mut *(lparam.0 as *mut NMLVCUSTOMDRAW);
-                if cd.nmcd.dwDrawStage == CDDS_PREPAINT {
-                    return Some(LRESULT(CDRF_NOTIFYITEMDRAW as isize));
-                }
-                if cd.nmcd.dwDrawStage == CDDS_ITEMPREPAINT {
-                    let highlight = STATE
-                        .lock()
-                        .unwrap()
-                        .rows
-                        .get(cd.nmcd.dwItemSpec)
-                        .is_some_and(|r| r.highlight);
-                    if highlight {
-                        cd.clrText = ThemeColors::new(theme_is_dark()).warn;
-                        return Some(LRESULT(CDRF_NEWFONT as isize));
-                    }
-                }
-                Some(LRESULT(CDRF_DODEFAULT as isize))
+                let st = STATE.lock().unwrap();
+                let empty = st
+                    .rows
+                    .is_empty()
+                    .then(|| strings(current_lang()).keys_empty);
+                Some(list_custom_draw(lparam, empty, |i| {
+                    st.rows.get(i).is_some_and(|r| r.highlight)
+                }))
             }
             LVN_ITEMCHANGED => {
                 let nm = &*(lparam.0 as *const NMLISTVIEW);

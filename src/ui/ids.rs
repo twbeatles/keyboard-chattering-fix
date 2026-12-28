@@ -20,7 +20,6 @@ pub(crate) const ID_FOOTER: i32 = 120;
 
 // Home.
 pub(crate) const ID_TOGGLE_ENABLE: i32 = 200;
-pub(crate) const ID_HOME_DESC: i32 = 201;
 pub(crate) const ID_STATS_TITLE: i32 = 202;
 pub(crate) const ID_STAT_TOTAL_LABEL: i32 = 203;
 pub(crate) const ID_STAT_TOTAL_VAL: i32 = 204;
@@ -35,8 +34,14 @@ pub(crate) const ID_BTN_CLEAN_MODE: i32 = 212;
 pub(crate) const ID_BTN_RESET_STATS: i32 = 213;
 pub(crate) const ID_BTN_OPEN_CPL: i32 = 214;
 pub(crate) const ID_HOME_TIP: i32 = 215;
-/// Live notes: paused for an app, elevated window in front, hook restarted.
+/// Line under the protection switch: what the filter does or, when there is
+/// something to know, why it is not filtering (paused for an app, elevated
+/// window in front, hook restarted).
 pub(crate) const ID_HOME_NOTE: i32 = 216;
+// Home: suggestion card.
+pub(crate) const ID_HOME_RECO_TITLE: i32 = 217;
+pub(crate) const ID_HOME_RECO: i32 = 218;
+pub(crate) const ID_BTN_HOME_RECO: i32 = 219;
 
 // Cleaning-mode overlay.
 pub(crate) const ID_CLEAN_TITLE: i32 = 250;

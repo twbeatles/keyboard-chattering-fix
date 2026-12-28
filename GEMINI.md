@@ -52,7 +52,9 @@ cargo check --workspace --all-targets
 - `config::VERSION` == `Cargo.toml` workspace version == `v{VERSION}` tag (`version_sync.rs`).
 - No `KCFIX_DBG_*`/ad-hoc log code in commits; no GUI-opening tests
   (they freeze the runner — only `--version`/`-V` smoke tests).
-- Re-export only what is used; every visible string needs every shipped language (registry in `src/i18n/language.rs`; `sLanguage=auto` follows Windows: Korean on a Korean system, Japanese on a Japanese one, else English; `--check-language`, `KCFIX_LOCALE` for diagnostics).
+- Re-export only what is used; every visible string needs every shipped language (registry in `src/i18n/language.rs`; `sLanguage=auto` follows Windows: Korean on a Korean system, Japanese on a Japanese one, else English; `--check-language`, `KCFIX_LOCALE` for diagnostics; `KCFIX_THEME=light|dark|contrast` previews a theme).
+- Button and note text must fit its box in every language (`layout` tests measure with the real fonts).
+- Switches are real check boxes and tabs real radio buttons, painted in `widgets::button_proc`; names for screen readers live in `ui/acc.rs`.
 - Prefer tightening an existing assertion over adding a hollow test.
 
 ## Open risks

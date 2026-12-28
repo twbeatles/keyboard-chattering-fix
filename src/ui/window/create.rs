@@ -2,7 +2,7 @@ use windows::{
     Win32::{
         Foundation::{HINSTANCE, HWND, LPARAM, RECT, WPARAM},
         Graphics::Gdi::*,
-        System::SystemServices::{SS_CENTER, SS_ENDELLIPSIS, SS_LEFT, SS_NOPREFIX},
+        System::SystemServices::{SS_CENTER, SS_ENDELLIPSIS, SS_LEFT, SS_NOPREFIX, SS_OWNERDRAW},
         UI::{
             Controls::{
                 ICC_LISTVIEW_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx, LVS_NOSORTHEADER,
@@ -21,20 +21,28 @@ use super::super::{
     ids::*,
     keys_page,
     layout::{
-        CLIENT_H, CLIENT_W, Kind, Page, SPECS, current_page, fit_layout_dpi, is_visible, sc,
+        CLIENT_H, CLIENT_W, Kind, Page, SPECS, Spec, current_page, fit_layout_dpi, is_visible, sc,
         set_current_page, set_dpi, showing_cleaning,
     },
     paint::font_for,
+    widgets,
 };
 use crate::config::Settings;
 
 use super::proc::wndproc;
 
-unsafe fn style_for(kind: Kind) -> WINDOW_STYLE {
+fn style_for(spec: &Spec) -> WINDOW_STYLE {
     let tab = WS_TABSTOP.0;
-    WINDOW_STYLE(match kind {
-        Kind::CleanTitle | Kind::CleanBody | Kind::Footer => SS_CENTER.0 | SS_NOPREFIX.0,
-        Kind::Hint | Kind::Subtitle => SS_LEFT.0 | SS_NOPREFIX.0,
+    // Arrow keys move within a group: the tabs are one, the page another.
+    let group = if matches!(spec.id, ID_TAB_HOME | ID_TOGGLE_ENABLE) {
+        WS_GROUP.0
+    } else {
+        0
+    };
+    let style = match spec.kind {
+        k if k.is_wrapped() => SS_OWNERDRAW.0 | SS_NOPREFIX.0,
+        Kind::CleanTitle | Kind::Footer => SS_CENTER.0 | SS_NOPREFIX.0,
+        Kind::Subtitle => SS_LEFT.0 | SS_NOPREFIX.0,
         k if k.is_static() => SS_LEFT.0 | SS_NOPREFIX.0 | SS_ENDELLIPSIS.0,
         Kind::Edit => WS_BORDER.0 | tab | ES_AUTOHSCROLL as u32,
         Kind::NumberEdit => WS_BORDER.0 | tab | ES_NUMBER as u32 | ES_CENTER as u32,
@@ -48,9 +56,15 @@ unsafe fn style_for(kind: Kind) -> WINDOW_STYLE {
                 | LVS_SHOWSELALWAYS
                 | LVS_NOSORTHEADER
         }
-        k if k.is_owner_drawn() => BS_OWNERDRAW as u32 | tab,
+        // Real check boxes and radio buttons (state for screen readers, arrow
+        // keys between tabs), painted in `widgets`. The radio buttons hand
+        // the tab stop to the selected one themselves.
+        Kind::Toggle | Kind::ToggleLarge => BS_CHECKBOX as u32 | tab,
+        Kind::Tab => BS_AUTORADIOBUTTON as u32,
+        k if k.is_push() => BS_OWNERDRAW as u32 | tab,
         _ => 0,
-    })
+    };
+    WINDOW_STYLE(style | group)
 }
 
 unsafe fn class_for(kind: Kind) -> PCWSTR {
@@ -71,7 +85,7 @@ pub(super) unsafe fn create_controls(hwnd: HWND, hinstance: HINSTANCE) {
                 hwnd,
                 class_for(spec.kind),
                 "",
-                style_for(spec.kind),
+                style_for(spec),
                 sc(x),
                 sc(y),
                 sc(w_),
@@ -90,6 +104,7 @@ pub(crate) unsafe fn apply_visibility(hwnd: HWND) {
         let page = current_page();
         let cleaning = showing_cleaning();
         let _ = SendMessageW(hwnd, WM_SETREDRAW, Some(WPARAM(0)), Some(LPARAM(0)));
+        widgets::sync_tabs(hwnd);
         for spec in SPECS {
             if let Ok(h) = GetDlgItem(Some(hwnd), spec.id) {
                 let show = is_visible(spec.scope, page, cleaning);
@@ -120,6 +135,7 @@ pub(crate) unsafe fn apply_visibility(hwnd: HWND) {
         match page {
             Page::History => history::refresh(hwnd, true),
             Page::Keys => keys_page::refresh(hwnd, true),
+            Page::Home => keys_page::refresh_home(hwnd, true),
             _ => {}
         }
     }
@@ -130,8 +146,14 @@ pub(crate) unsafe fn switch_page(hwnd: HWND, page: Page) {
         if page == current_page() {
             return;
         }
+        let from_tab =
+            GetDlgItem(Some(hwnd), current_page().tab_id()).is_ok_and(|old| old == GetFocus());
         set_current_page(page);
         apply_visibility(hwnd);
+        // Ctrl+Tab with the focus on a tab: the focus moves along.
+        if from_tab && let Ok(tab) = GetDlgItem(Some(hwnd), page.tab_id()) {
+            let _ = SetFocus(Some(tab));
+        }
     }
 }
 

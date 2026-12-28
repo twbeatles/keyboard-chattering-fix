@@ -6,7 +6,7 @@ mod specs;
 mod state;
 #[cfg(test)]
 mod tests;
-pub(crate) use kinds::Kind;
+pub(crate) use kinds::{Kind, Spec};
 pub(crate) use page::{CLIENT_H, CLIENT_W, Page};
 pub(crate) use query::{cards, is_visible, spec};
 pub(crate) use specs::{SPECS, STAT_DIVIDERS, TAB_TRACK};

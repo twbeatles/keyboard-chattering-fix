@@ -37,17 +37,22 @@ pub(crate) enum Kind {
 }
 
 impl Kind {
-    /// Owner-drawn button kinds (painted in `widgets`).
-    pub(crate) fn is_owner_drawn(self) -> bool {
-        matches!(
-            self,
-            Kind::Toggle
-                | Kind::ToggleLarge
-                | Kind::Button
-                | Kind::Primary
-                | Kind::Tab
-                | Kind::Pill
-        )
+    /// Buttons that run a command (`BS_OWNERDRAW`, painted in `widgets`).
+    pub(crate) fn is_push(self) -> bool {
+        matches!(self, Kind::Button | Kind::Primary | Kind::Pill)
+    }
+
+    /// Every button-class control painted in `widgets`. Toggles are real
+    /// check boxes and tabs real radio buttons, so screen readers announce
+    /// their state; only their looks are ours.
+    pub(crate) fn is_button(self) -> bool {
+        self.is_push() || self.is_toggle() || self == Kind::Tab
+    }
+
+    /// Multi-line text painted in `widgets` (`SS_OWNERDRAW`): the stock
+    /// static control breaks Korean lines in the middle of a word.
+    pub(crate) fn is_wrapped(self) -> bool {
+        matches!(self, Kind::Hint | Kind::CleanBody | Kind::Status)
     }
 
     pub(crate) fn is_toggle(self) -> bool {

@@ -9,8 +9,8 @@ use windows::{
 };
 
 use super::{
-    elevation, foreground::self_elevated, hotkeys, ids::*, state::current_lang, text::to_wide,
-    tray::with_hotkey,
+    elevation, foreground::self_elevated, hotkeys, ids::*, keys_page, state::current_lang,
+    text::to_wide, tray::with_hotkey,
 };
 use crate::{
     app::state::SHARED,
@@ -150,6 +150,18 @@ pub(crate) unsafe fn on_init_menu_popup(hwnd: HWND) {
                     MF_ENABLED
                 },
         );
+        // One comparison at a time, and only a running one can be finished.
+        let comparing = keys_page::compare_running();
+        for (id, usable) in [
+            (MENU_COMPARE_START, !comparing),
+            (MENU_COMPARE_FINISH, comparing),
+        ] {
+            let _ = EnableMenuItem(
+                bar,
+                id as u32,
+                MF_BYCOMMAND | if usable { MF_ENABLED } else { MF_GRAYED },
+            );
+        }
         let busy = crate::updater::update_in_progress();
         let _ = EnableMenuItem(
             bar,

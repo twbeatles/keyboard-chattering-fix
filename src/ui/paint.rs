@@ -50,7 +50,11 @@ pub(crate) struct ThemeColors {
     pub(crate) text_primary: COLORREF,
     pub(crate) text_secondary: COLORREF,
     pub(crate) accent: COLORREF,
+    pub(crate) accent_hover: COLORREF,
     pub(crate) accent_pressed: COLORREF,
+    /// Accent used as text on a card (a contrast theme's highlight color is
+    /// only guaranteed readable as a background).
+    pub(crate) accent_text: COLORREF,
     pub(crate) on_accent: COLORREF,
     pub(crate) status_active_bg: COLORREF,
     pub(crate) status_active_fg: COLORREF,
@@ -60,9 +64,15 @@ pub(crate) struct ThemeColors {
     pub(crate) edit_bg: COLORREF,
     pub(crate) tab_track: COLORREF,
     pub(crate) tab_selected: COLORREF,
+    /// Text on `tab_selected`.
+    pub(crate) tab_selected_text: COLORREF,
     pub(crate) button_bg: COLORREF,
+    pub(crate) button_hover: COLORREF,
     pub(crate) button_pressed: COLORREF,
+    /// Text on `button_hover` and `button_pressed`.
+    pub(crate) button_active_text: COLORREF,
     pub(crate) button_border: COLORREF,
+    pub(crate) disabled_text: COLORREF,
     pub(crate) toggle_off: COLORREF,
 }
 
@@ -93,7 +103,9 @@ impl ThemeColors {
             text_primary: text,
             text_secondary: text,
             accent: highlight,
+            accent_hover: highlight,
             accent_pressed: highlight,
+            accent_text: text,
             on_accent: on_highlight,
             status_active_bg: window,
             status_active_fg: text,
@@ -102,10 +114,14 @@ impl ThemeColors {
             warn: link,
             edit_bg: window,
             tab_track: window,
-            tab_selected: window,
+            tab_selected: highlight,
+            tab_selected_text: on_highlight,
             button_bg: window,
+            button_hover: highlight,
             button_pressed: highlight,
+            button_active_text: on_highlight,
             button_border: text,
+            disabled_text: sys(COLOR_GRAYTEXT),
             toggle_off: text,
         }
     }
@@ -120,7 +136,9 @@ impl ThemeColors {
                 text_primary: rgb(242, 242, 242),
                 text_secondary: rgb(170, 170, 170),
                 accent: rgb(96, 205, 255),
+                accent_hover: rgb(130, 217, 255),
                 accent_pressed: rgb(72, 170, 220),
+                accent_text: rgb(96, 205, 255),
                 on_accent: rgb(0, 0, 0),
                 status_active_bg: rgb(30, 70, 40),
                 status_active_fg: rgb(108, 203, 95),
@@ -130,7 +148,11 @@ impl ThemeColors {
                 edit_bg: rgb(52, 52, 52),
                 tab_track: rgb(40, 40, 40),
                 tab_selected: rgb(64, 64, 64),
+                tab_selected_text: rgb(96, 205, 255),
                 button_bg: rgb(58, 58, 58),
+                button_hover: rgb(70, 70, 70),
+                button_active_text: rgb(242, 242, 242),
+                disabled_text: rgb(125, 125, 125),
                 button_pressed: rgb(46, 46, 46),
                 button_border: rgb(74, 74, 74),
                 toggle_off: rgb(160, 160, 160),
@@ -143,7 +165,9 @@ impl ThemeColors {
                 text_primary: rgb(26, 26, 26),
                 text_secondary: rgb(96, 96, 96),
                 accent: rgb(0, 103, 192),
+                accent_hover: rgb(20, 118, 206),
                 accent_pressed: rgb(0, 84, 160),
+                accent_text: rgb(0, 103, 192),
                 on_accent: rgb(255, 255, 255),
                 status_active_bg: rgb(223, 246, 221),
                 status_active_fg: rgb(16, 124, 16),
@@ -153,8 +177,12 @@ impl ThemeColors {
                 edit_bg: rgb(255, 255, 255),
                 tab_track: rgb(232, 232, 232),
                 tab_selected: rgb(255, 255, 255),
+                tab_selected_text: rgb(0, 103, 192),
                 button_bg: rgb(251, 251, 251),
-                button_pressed: rgb(235, 235, 235),
+                button_hover: rgb(240, 240, 240),
+                button_pressed: rgb(228, 228, 228),
+                button_active_text: rgb(26, 26, 26),
+                disabled_text: rgb(150, 150, 150),
                 button_border: rgb(208, 208, 208),
                 toggle_off: rgb(118, 118, 118),
             }
@@ -174,8 +202,22 @@ static HIGH_CONTRAST: AtomicBool = AtomicBool::new(false);
 /// Re-read the system theme into the cache. Call on startup and on
 /// `WM_SETTINGCHANGE`; painting paths must use [`theme_is_dark`] instead.
 pub(crate) fn refresh_theme() {
-    HIGH_CONTRAST.store(read_high_contrast(), Ordering::Relaxed);
-    THEME_DARK.store(read_system_dark_mode() as u8, Ordering::Relaxed);
+    let (dark, contrast) = theme_override(std::env::var("KCFIX_THEME").ok().as_deref())
+        .unwrap_or_else(|| (read_system_dark_mode(), read_high_contrast()));
+    HIGH_CONTRAST.store(contrast, Ordering::Relaxed);
+    THEME_DARK.store(dark as u8, Ordering::Relaxed);
+}
+
+/// `KCFIX_THEME` (`light`, `dark`, `contrast`) as (dark, contrast): shows a
+/// theme without changing the Windows setting, for checking the window (what
+/// `KCFIX_LOCALE` does for languages). Anything else follows Windows.
+fn theme_override(value: Option<&str>) -> Option<(bool, bool)> {
+    match value? {
+        "light" => Some((false, false)),
+        "dark" => Some((true, false)),
+        "contrast" => Some((false, true)),
+        _ => None,
+    }
 }
 
 /// Whether a Windows contrast theme is on (cached; see [`refresh_theme`]).
@@ -299,16 +341,34 @@ unsafe impl Sync for GuiFonts {}
 
 static FONTS: OnceLock<GuiFonts> = OnceLock::new();
 
+/// Logical pixel height and weight of a control role's text.
+pub(crate) fn font_spec(kind: Kind) -> (i32, i32) {
+    match kind {
+        Kind::Title | Kind::CleanTitle => (20, FW_BOLD.0 as i32),
+        Kind::Section | Kind::ToggleLarge => (14, FW_SEMIBOLD.0 as i32),
+        Kind::StatValue | Kind::StatAccent => (24, FW_SEMIBOLD.0 as i32),
+        Kind::Subtitle | Kind::Hint | Kind::Footer | Kind::Status | Kind::StatLabel => {
+            (12, FW_NORMAL.0 as i32)
+        }
+        Kind::Pill => (12, FW_SEMIBOLD.0 as i32),
+        _ => (13, FW_NORMAL.0 as i32),
+    }
+}
+
 /// Fonts are created once, after `layout::set_dpi`, at the scaled size.
 pub(crate) fn get_fonts() -> &'static GuiFonts {
     FONTS.get_or_init(|| unsafe {
+        let font = |kind| {
+            let (px, weight) = font_spec(kind);
+            create_font(sc(px), weight)
+        };
         GuiFonts {
-            title: create_font(sc(20), FW_BOLD.0 as i32),
-            section: create_font(sc(14), FW_SEMIBOLD.0 as i32),
-            stat_val: create_font(sc(24), FW_SEMIBOLD.0 as i32),
-            body: create_font(sc(13), FW_NORMAL.0 as i32),
-            small: create_font(sc(12), FW_NORMAL.0 as i32),
-            badge: create_font(sc(12), FW_SEMIBOLD.0 as i32),
+            title: font(Kind::Title),
+            section: font(Kind::Section),
+            stat_val: font(Kind::StatValue),
+            body: font(Kind::Label),
+            small: font(Kind::Hint),
+            badge: font(Kind::Pill),
         }
     })
 }
@@ -316,12 +376,12 @@ pub(crate) fn get_fonts() -> &'static GuiFonts {
 /// Font for a control role.
 pub(crate) fn font_for(kind: Kind) -> HFONT {
     let f = get_fonts();
-    match kind {
-        Kind::Title | Kind::CleanTitle => f.title,
-        Kind::Section | Kind::ToggleLarge => f.section,
-        Kind::StatValue | Kind::StatAccent => f.stat_val,
-        Kind::Subtitle | Kind::Hint | Kind::Footer | Kind::Status | Kind::StatLabel => f.small,
-        Kind::Pill => f.badge,
+    match font_spec(kind) {
+        (20, _) => f.title,
+        (14, _) => f.section,
+        (24, _) => f.stat_val,
+        (12, weight) if weight == FW_SEMIBOLD.0 as i32 => f.badge,
+        (12, _) => f.small,
         _ => f.body,
     }
 }
@@ -333,14 +393,14 @@ pub(crate) fn static_colors(kind: Kind, on_card: bool, c: &ThemeColors) -> (COLO
         Kind::Subtitle | Kind::Hint | Kind::Footer | Kind::StatLabel | Kind::Status => {
             c.text_secondary
         }
-        Kind::StatAccent => c.accent,
+        Kind::StatAccent => c.accent_text,
         Kind::CleanTitle => c.status_paused_fg,
         _ => c.text_primary,
     };
     (fg, bg)
 }
 
-unsafe fn create_font(height_px: i32, weight: i32) -> HFONT {
+pub(crate) unsafe fn create_font(height_px: i32, weight: i32) -> HFONT {
     unsafe {
         // Segoe UI first; Korean glyphs fall back to Malgun Gothic via font
         // linking, so mixed Korean/Latin text keeps Latin digits in Segoe UI.
@@ -489,6 +549,63 @@ mod tests {
         assert_ne!(dark.accent.0, light.accent.0);
     }
 
+    /// WCAG contrast ratio of two colors.
+    fn contrast(a: COLORREF, b: COLORREF) -> f64 {
+        let luminance = |c: COLORREF| {
+            let channel = |shift: u32| {
+                let v = f64::from((c.0 >> shift) & 0xFF) / 255.0;
+                if v <= 0.03928 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * channel(0) + 0.7152 * channel(8) + 0.0722 * channel(16)
+        };
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn every_text_color_is_readable_on_its_background() {
+        for dark in [true, false] {
+            let c = ThemeColors::palette(dark);
+            for (what, fg, bg) in [
+                ("text on window", c.text_primary, c.bg),
+                ("text on card", c.text_primary, c.card_bg),
+                ("hint on window", c.text_secondary, c.bg),
+                ("hint on card", c.text_secondary, c.card_bg),
+                ("placeholder in edit", c.text_secondary, c.edit_bg),
+                ("tab", c.text_secondary, c.tab_track),
+                ("selected tab", c.tab_selected_text, c.tab_selected),
+                ("accent text", c.accent_text, c.card_bg),
+                ("primary button", c.on_accent, c.accent),
+                ("primary button hover", c.on_accent, c.accent_hover),
+                ("primary button pressed", c.on_accent, c.accent_pressed),
+                ("button hover", c.button_active_text, c.button_hover),
+                ("button pressed", c.button_active_text, c.button_pressed),
+                ("badge on", c.status_active_fg, c.status_active_bg),
+                ("badge paused", c.status_paused_fg, c.status_paused_bg),
+                ("notice on card", c.status_paused_fg, c.card_bg),
+                ("unsaved on window", c.status_paused_fg, c.bg),
+                ("done on card", c.status_active_fg, c.card_bg),
+                ("problem on card", c.warn, c.card_bg),
+            ] {
+                let ratio = contrast(fg, bg);
+                assert!(ratio >= 4.5, "{what} (dark {dark}): {ratio:.2}");
+            }
+        }
+    }
+
+    #[test]
+    fn theme_override_accepts_only_known_names() {
+        assert_eq!(theme_override(Some("light")), Some((false, false)));
+        assert_eq!(theme_override(Some("dark")), Some((true, false)));
+        assert_eq!(theme_override(Some("contrast")), Some((false, true)));
+        assert_eq!(theme_override(Some("Dark ")), None);
+        assert_eq!(theme_override(None), None);
+    }
+
     #[test]
     fn cached_theme_matches_registry_read() {
         // The cache must never disagree with the underlying registry value
@@ -505,16 +622,19 @@ mod tests {
         // Whatever contrast theme is active, every surface is the window
         // color and every text the window-text color (no gray-on-gray).
         let c = ThemeColors::system();
-        for surface in [
-            c.bg,
-            c.card_bg,
-            c.edit_bg,
-            c.tab_track,
-            c.tab_selected,
-            c.button_bg,
-        ] {
+        for surface in [c.bg, c.card_bg, c.edit_bg, c.tab_track, c.button_bg] {
             assert_eq!(surface.0, c.bg.0);
         }
+        // The highlight color is only ever a background, always with its
+        // own text color on top.
+        for (fill, text) in [
+            (c.tab_selected, c.tab_selected_text),
+            (c.button_hover, c.button_active_text),
+            (c.button_pressed, c.button_active_text),
+        ] {
+            assert_eq!((fill.0, text.0), (c.accent.0, c.on_accent.0));
+        }
+        assert_eq!(c.accent_text.0, c.text_primary.0);
         assert_eq!(c.text_secondary.0, c.text_primary.0);
         assert_eq!(c.status_active_fg.0, c.text_primary.0);
     }

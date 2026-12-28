@@ -4,7 +4,11 @@
 //! - `ids`: control IDs, menu command IDs, private window messages
 //! - `state`: UI-owned state (active language, last saved settings)
 //! - `text`: control text helpers and full-window retranslation
-//! - `widgets`: owner-drawn toggles, buttons, tabs, and the status pill
+//! - `widgets`: painting of toggles, buttons, tabs, status pill, wrapped text
+//! - `flash`: short "saved"/"wrong value" feedback in a hint line
+//! - `cue`: readable edit placeholders in the dark theme
+//! - `tooltip`: tooltip of the status pill
+//! - `acc`: names of unlabeled controls for assistive tools
 //! - `stats`: Home statistics refreshed on the 500 ms timer
 //! - `history`: History tab (event log and per-key summary list view)
 //! - `keys`: virtual-key names and the key filter
@@ -28,12 +32,15 @@
 //! Only the window entry points are re-exported; every other module talks
 //! to its siblings through `super::`, keeping the Win32 surface contained.
 
+mod acc;
 mod commands;
 mod controls;
+mod cue;
 mod diag;
 mod dialog;
 mod elevation;
 mod files;
+mod flash;
 mod foreground;
 mod history;
 mod hotkeys;
@@ -47,6 +54,7 @@ mod settings_form;
 mod state;
 mod stats;
 mod text;
+mod tooltip;
 mod tray;
 mod update;
 mod watchdog;

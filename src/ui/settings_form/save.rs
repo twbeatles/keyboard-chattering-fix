@@ -13,13 +13,14 @@ use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::*};
 use super::super::{
     history,
     ids::*,
+    layout::{Page, current_page},
     state::{SAVED, current_lang},
     text::{combo_sel, get_text, refresh_footer, set_text},
     widgets::{get_toggle, set_toggle},
 };
 use super::fields::{
-    DIRTY, SAVED_TICKS, SAVED_VISIBLE_TICKS, discard_changes, has_unsaved_changes,
-    read_bounded_number, set_field,
+    ADJUSTED_VISIBLE_TICKS, SAVED_TICKS, SAVED_VISIBLE_TICKS, clear_dirty, discard_changes,
+    has_unsaved_changes, read_bounded_number, set_field, unsaved_on,
 };
 use super::persist::{LiveFingerprint, PERSISTED, baseline_changed, save_base};
 use super::sound::apply_sound_async;
@@ -27,11 +28,12 @@ use crate::{
     app::state::SHARED,
     config,
     debounce::{LOG_LIMIT_MAX, LOG_LIMIT_MIN, MeasureFrom, RELEASE_DEFER_MAX_MS},
-    i18n::{LanguagePref, strings},
+    i18n::{LanguagePref, fill, strings},
 };
 
 pub(crate) unsafe fn on_save(hwnd: HWND) {
     unsafe {
+        let s = strings(current_lang());
         // Live fallbacks so a missing control or a typo keeps the running value.
         let (threshold_fb, min_chatter_fb, log_limit_fb) = SHARED
             .get()
@@ -45,21 +47,43 @@ pub(crate) unsafe fn on_save(hwnd: HWND) {
             })
             .unwrap_or((50, 0, 100));
 
-        let threshold = read_bounded_number(hwnd, ID_EDIT_THRESHOLD, threshold_fb, 1, 1000);
-        let min_chatter = read_bounded_number(hwnd, ID_EDIT_MIN_CHATTER, min_chatter_fb, 0, 1000);
+        let mut adjusted = Vec::new();
+        let threshold = read_bounded_number(
+            hwnd,
+            ID_EDIT_THRESHOLD,
+            threshold_fb,
+            (1, 1000),
+            s.card_threshold,
+            &mut adjusted,
+        );
+        let min_chatter = read_bounded_number(
+            hwnd,
+            ID_EDIT_MIN_CHATTER,
+            min_chatter_fb,
+            (0, 1000),
+            s.min_chatter_label,
+            &mut adjusted,
+        );
         let log_limit = read_bounded_number(
             hwnd,
             ID_EDIT_LOG_LIMIT,
             log_limit_fb,
-            LOG_LIMIT_MIN as u64,
-            LOG_LIMIT_MAX as u64,
+            (LOG_LIMIT_MIN as u64, LOG_LIMIT_MAX as u64),
+            s.log_limit_label,
+            &mut adjusted,
         ) as usize;
         let sound_file = Some(get_text(hwnd, ID_EDIT_SOUND_FILE)).filter(|s| !s.is_empty());
         let defer_fb = SHARED
             .get()
             .map_or(0, |g| g.lock().unwrap().debouncer.release_defer_ms());
-        let release_defer =
-            read_bounded_number(hwnd, ID_EDIT_DEFER, defer_fb, 0, RELEASE_DEFER_MAX_MS);
+        let release_defer = read_bounded_number(
+            hwnd,
+            ID_EDIT_DEFER,
+            defer_fb,
+            (0, RELEASE_DEFER_MAX_MS),
+            s.defer_label,
+            &mut adjusted,
+        );
         let auto_apps = get_text(hwnd, ID_EDIT_AUTO_APPS);
         let auto_fullscreen = get_toggle(ID_TOGGLE_AUTO_FULLSCREEN);
         let hotkey_toggle = get_text(hwnd, ID_EDIT_HOTKEY_TOGGLE);
@@ -78,7 +102,6 @@ pub(crate) unsafe fn on_save(hwnd: HWND) {
             MeasureFrom::Release
         };
 
-        let s = strings(current_lang());
         if !config::sync_autostart(autostart) {
             // Show the real state instead of a toggle that did not apply (G2).
             set_toggle(hwnd, ID_TOGGLE_AUTOSTART, config::autostart_enabled());
@@ -199,10 +222,16 @@ pub(crate) unsafe fn on_save(hwnd: HWND) {
         if let Some(saved) = SAVED.get() {
             *saved.lock().unwrap() = new_settings;
         }
-        DIRTY.store(false, Ordering::Relaxed);
+        clear_dirty(hwnd);
         if written {
-            SAVED_TICKS.store(SAVED_VISIBLE_TICKS, Ordering::Relaxed);
-            set_text(hwnd, ID_SAVE_STATUS, s.status_saved);
+            if adjusted.is_empty() {
+                SAVED_TICKS.store(SAVED_VISIBLE_TICKS, Ordering::Relaxed);
+                set_text(hwnd, ID_SAVE_STATUS, s.status_saved);
+            } else {
+                SAVED_TICKS.store(ADJUSTED_VISIBLE_TICKS, Ordering::Relaxed);
+                let text = fill(s.status_saved_adjusted_fmt, &[&adjusted.join(", ")]);
+                set_text(hwnd, ID_SAVE_STATUS, &text);
+            }
         } else {
             // The form still shows the applied in-memory values, so tell the
             // user they did not reach disk (ISSUE-004).
@@ -239,11 +268,13 @@ pub(crate) unsafe fn confirm_unsaved(hwnd: HWND) -> bool {
         }
         // From the tray the window may be hidden: show what is unsaved.
         super::super::commands::show_window(hwnd);
-        if !matches!(
-            super::super::layout::current_page(),
-            super::super::layout::Page::Settings | super::super::layout::Page::Advanced
-        ) {
-            super::super::window::switch_page(hwnd, super::super::layout::Page::Settings);
+        if !unsaved_on(current_page()) {
+            let page = if unsaved_on(Page::Settings) {
+                Page::Settings
+            } else {
+                Page::Advanced
+            };
+            super::super::window::switch_page(hwnd, page);
         }
         let s = strings(current_lang());
         match super::super::dialog::msg_box(

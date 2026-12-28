@@ -36,7 +36,7 @@ pub(crate) struct RenderedStats {
     pub active: bool,
     pub paused: bool,
     pub badge: String,
-    /// Home note under the tip: why protection is paused, an elevated
+    /// Home note under the protection switch (empty = none): why protection is paused, an elevated
     /// window in front, or a hook restart.
     pub note: String,
     pub total: String,

@@ -4,16 +4,16 @@ use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
         Graphics::Gdi::*,
-        UI::WindowsAndMessaging::*,
+        UI::{Input::KeyboardAndMouse::GetFocus, WindowsAndMessaging::*},
     },
     core::w,
 };
 
 use super::super::{
-    commands, elevation, foreground, history, hotkeys,
+    acc, commands, cue, elevation, foreground, history, hotkeys,
     ids::*,
     keys_page,
-    layout::{Page, STAT_DIVIDERS, TAB_TRACK, cards, current_page, sc, showing_cleaning},
+    layout::{Page, STAT_DIVIDERS, TAB_TRACK, cards, current_page, sc, showing_cleaning, spec},
     menu,
     paint::{
         ThemeColors, apply_control_themes, apply_window_chrome, cached_brush, draw_rounded_card,
@@ -22,8 +22,9 @@ use super::super::{
     settings_form::{self, on_save},
     state::{SAVED, set_lang},
     text::apply_language,
+    tooltip,
     tray::{add_tray, remove_tray},
-    widgets::flip_toggle,
+    widgets::{self, flip_toggle},
 };
 use crate::config::Settings;
 
@@ -46,6 +47,10 @@ pub(super) unsafe fn on_create(hwnd: HWND, lparam: LPARAM) -> LRESULT {
         apply_window_chrome(hwnd);
         create_controls(hwnd, cs.hInstance);
         hotkeys::install_capture(hwnd);
+        cue::install(hwnd);
+        widgets::install_buttons(hwnd);
+        acc::install(hwnd);
+        tooltip::install(hwnd);
         history::init(hwnd);
         keys_page::init(hwnd);
         apply_control_themes(hwnd);
@@ -139,7 +144,7 @@ pub(super) unsafe fn on_ctl_color_static(wparam: WPARAM, lparam: LPARAM) -> LRES
         let hdc = HDC(wparam.0 as *mut _);
         let id = GetWindowLongW(HWND(lparam.0 as *mut _), GWL_ID);
         let colors = ThemeColors::new(theme_is_dark());
-        let (fg, bg) = match super::super::layout::spec(id) {
+        let (fg, bg) = match spec(id) {
             Some(spec) => static_colors(spec.kind, spec.on_card, &colors),
             None => (colors.text_primary, colors.card_bg),
         };
@@ -156,9 +161,17 @@ pub(super) unsafe fn on_command(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
         let code = ((wparam.0 >> 16) & 0xFFFF) as u32;
         let clicked = code == BN_CLICKED || code == BN_DOUBLECLICKED;
 
-        // Enter inside a field (IsDialogMessage sends IDOK): save on the
-        // settings pages, otherwise ignore. IDCANCEL (Esc) is ignored.
+        // Enter (IsDialogMessage sends IDOK): press the focused button; in a
+        // field, save on the settings pages or apply that field on the Keys
+        // tab. IDCANCEL (Esc) is ignored.
         if id == IDOK.0 {
+            let focus = GetFocus();
+            if !showing_cleaning()
+                && spec(GetWindowLongW(focus, GWL_ID)).is_some_and(|s| s.kind.is_push())
+            {
+                SendMessageW(focus, BM_CLICK, None, None);
+                return;
+            }
             match current_page() {
                 _ if showing_cleaning() => {}
                 Page::Settings | Page::Advanced => on_save(hwnd),
@@ -182,7 +195,7 @@ pub(super) unsafe fn on_command(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
             }
             return;
         }
-        if let Some(spec) = super::super::layout::spec(id)
+        if let Some(spec) = spec(id)
             && spec.kind.is_toggle()
             && clicked
         {
@@ -196,7 +209,7 @@ pub(super) unsafe fn on_command(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
             } else if id == ID_TOGGLE_REPEAT {
                 keys_page::on_repeat_toggled(hwnd, on);
             } else {
-                settings_form::mark_dirty(hwnd);
+                settings_form::mark_dirty(hwnd, id);
             }
             return;
         }
@@ -205,6 +218,7 @@ pub(super) unsafe fn on_command(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
             (ID_BTN_CLEAN_MODE, BN_CLICKED) => commands::run(hwnd, MENU_CLEANING),
             (ID_BTN_CLEAN_END, BN_CLICKED) => commands::set_cleaning(hwnd, false),
             (ID_BTN_RESET_STATS, BN_CLICKED) => commands::run(hwnd, MENU_RESET_STATS),
+            (ID_BTN_HOME_RECO, BN_CLICKED) => switch_page(hwnd, Page::Keys),
             (ID_BTN_OPEN_CPL, BN_CLICKED) => commands::run(hwnd, MENU_OPEN_CPL),
             (ID_BTN_CLEAR_LOG, BN_CLICKED) => commands::run(hwnd, MENU_CLEAR_LOG),
             (ID_BTN_SAVE, BN_CLICKED) => on_save(hwnd),
@@ -222,8 +236,8 @@ pub(super) unsafe fn on_command(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
                 | ID_EDIT_HOTKEY_TOGGLE
                 | ID_EDIT_HOTKEY_CLEAN,
                 EN_CHANGE,
-            ) => settings_form::mark_dirty(hwnd),
-            (ID_COMBO_MEASURE, CBN_SELCHANGE) => settings_form::mark_dirty(hwnd),
+            ) => settings_form::mark_dirty(hwnd, id),
+            (ID_COMBO_MEASURE, CBN_SELCHANGE) => settings_form::mark_dirty(hwnd, id),
             (ID_COMBO_LANG, CBN_SELCHANGE) => settings_form::on_language_changed(hwnd),
             (ID_HIST_VIEW, CBN_SELCHANGE) => history::on_view_changed(hwnd),
             (ID_KEYS_COMBO, CBN_SELCHANGE) => keys_page::on_combo_changed(hwnd),

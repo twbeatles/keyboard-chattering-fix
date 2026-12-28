@@ -58,6 +58,7 @@ Just launch it and leave it in the system tray: it blocks accidental bounces in 
 - **Automatic threshold suggestions**: The app quietly remembers how fast you type vs. how fast a key bounces across sessions. Once enough presses are collected, it suggests a tailored threshold for each chattering key (with one-click **Apply suggestions**), or warns **"Check switch"** when bounces and real presses overlap and cleaning/replacement is needed.
 
 #### 3. Live Diagnostics & History (**Home** & **History** tabs)
+- **Per-key suggestion card**: The **Home** tab tells you when a key has a suggested threshold or needs a switch check, with a button that opens the **Keys/Mouse** tab.
 - **At-a-glance health**: See total presses, blocked bounces, block rate, the most recent blocked key, and which key fails most often.
 - **Filterable log & CSV export**: View *Blocked only*, *All input*, or *Per-key summary*, search by key name, double-click a key row to jump straight to tuning it, or export the log to an Excel-ready CSV file (**File > Export history (CSV)…**).
 - **Switch deterioration watch**: The per-key summary shows each key's blocked count for the trailing 7 days. When a key's chatter jumps (20+ blocks in 7 days and several times the previous week), a tray balloon suggests checking the switch — once per key per day.
@@ -72,7 +73,7 @@ Just launch it and leave it in the system tray: it blocks accidental bounces in 
 - **Before/after comparison**: Pick a key, choose **Tools > Start key comparison**, change its window with Apply, type normally, then choose **Tools > Finish comparison** to compare blocked counts and rates. Answering No restores the previous window (unless it changed elsewhere).
 - **Timed pause**: Pause protection for **15 minutes** or **1 hour** from the tray or **Tools** menu; protection resumes automatically when time is up.
 - **Global hotkeys**: Toggle protection or start cleaning mode from anywhere (configured in the **Advanced** tab).
-- **Tray-friendly**: Closing the window (`X`) keeps protection running in the system tray (the icon turns gray when paused or off).
+- **Tray-friendly**: Closing the window (`X`) keeps protection running in the system tray (the icon turns gray when paused or off). Hovering the icon shows the state and how many presses were blocked today.
 
 #### 6. Native Windows Experience & Convenience
 - **Auto theme & language**: Automatically matches Windows Dark/Light mode and switches between **English**, **Korean**, and **Japanese** based on your Windows language (or pin your preference in **Settings**).
@@ -231,6 +232,7 @@ The compiled binary is created at `target/release/keyboard-chattering-fix.exe`.
 - **사용 패턴 기반 권장값 제안**: 평소 입력 간격과 채터링 간격을 프로그램이 꾸준히 기록해 두었다가, 키마다 적절한 차단 기준을 계산해 추천해 줍니다(**권장값 모두 적용**으로 한 번에 반영 가능). 만약 정상 입력과 튄 입력이 겹쳐 소프트웨어로 구분하기 어렵다면 **"스위치 점검"** 안내로 청소나 교체가 필요한 시점을 알려 줍니다.
 
 #### 3. 한눈에 보는 통계와 기록 (**홈** / **기록** 탭)
+- **키별 권장 기준 카드**: 권장값이 생겼거나 스위치 점검이 필요한 키가 있으면 **홈** 탭에서 알려 주고, 버튼 하나로 **키·마우스** 탭으로 이동합니다.
 - **실시간 입력 통계**: 전체 입력 수, 막은 횟수, 차단 비율(%), 가장 최근에 막은 키, 가장 자주 튀는 키를 실시간으로 확인할 수 있습니다.
 - **상세 입력 기록 & 엑셀 내보내기**: *막은 입력만 / 모든 입력 / 키별 통계* 보기를 전환하고 키 이름으로 검색할 수 있습니다. 통계 행을 두 번 클릭하면 해당 키 설정으로 바로 이동하며, **파일 > 기록 내보내기(CSV)…**로 엑셀에서 바로 열리는 기록 파일을 저장할 수 있습니다.
 - **스위치 열화 감시**: 키별 통계에 최근 7일간 막은 횟수가 표시됩니다. 어느 키의 채터링이 갑자기 늘면(7일간 20회 이상, 이전 주 대비 수 배) 트레이 풍선으로 스위치 점검을 안내합니다(키당 하루 한 번).
@@ -246,7 +248,7 @@ The compiled binary is created at `target/release/keyboard-chattering-fix.exe`.
 - **시간 정해 잠시 멈추기**: 트레이 메뉴 또는 **도구** 메뉴에서 **15분** 또는 **1시간** 동안 잠시 멈출 수 있으며, 시간이 지나면 자동으로 보호가 재개됩니다.
 - **전역 단축키**: 어떤 화면에서든 보호 켜기/끄기 및 청소 모드를 바로 실행할 수 있습니다(**고급** 탭에서 칸을 누른 뒤 원하는 키 조합을 그대로 누르면 입력됩니다. `Backspace`로 지움).
 - **창 안 키보드 조작**: `Ctrl+Tab`/`Ctrl+Shift+Tab`(또는 `Ctrl+PgDn`/`Ctrl+PgUp`)으로 탭을 옮기고, **설정**·**고급** 탭에서 `Ctrl+S`로 저장합니다. 저장하지 않은 변경이 있는 채로 창을 닫거나 종료하면 저장할지 묻습니다.
-- **깔끔한 트레이 상주**: 창을 닫아도(`X`) 트레이에서 계속 보호하며, 보호가 꺼지거나 멈추면 트레이 아이콘이 회색으로 바뀝니다.
+- **깔끔한 트레이 상주**: 창을 닫아도(`X`) 트레이에서 계속 보호하며, 보호가 꺼지거나 멈추면 트레이 아이콘이 회색으로 바뀝니다. 아이콘에 마우스를 올리면 상태와 오늘 막은 횟수가 보입니다.
 
 #### 6. Windows에 맞춘 편의 기능
 - **작은 화면·고대비 대응**: 화면이 작아 창이 다 들어가지 않으면(예: 1366×768, 1080p 150% 배율) 창 전체를 화면 안에 맞춰 줄여 보여줍니다. Windows 고대비 테마를 켜면 그 색을 그대로 따릅니다.

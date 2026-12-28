@@ -16,7 +16,7 @@ use crate::{
     ui::state::SAVED,
 };
 
-use super::fields::clamp_u64;
+use super::fields::{clamp_u64, was_adjusted};
 use super::persist::{
     AUTOSAVE_INTERVAL_TICKS, LiveFingerprint, autosave_due, baseline_changed, save_base,
     set_key_overrides,
@@ -166,4 +166,17 @@ fn clamp_keeps_fallback_on_garbage() {
     assert_eq!(clamp_u64("", 50, 1, 1000), 50);
     assert_eq!(clamp_u64("abc", 50, 1, 1000), 50);
     assert_eq!(clamp_u64("-3", 50, 1, 1000), 50);
+}
+
+#[test]
+fn a_changed_number_is_reported_but_not_a_kept_one() {
+    for (typed, kept) in [("35", 35), (" 35 ", 35), ("035", 35)] {
+        assert!(!was_adjusted(typed, kept), "{typed}");
+    }
+    // Below the minimum, above the maximum, empty (falls back to the live
+    // value).
+    for (typed, used) in [("0", 1), ("9999", 1000), ("", 35)] {
+        assert_eq!(clamp_u64(typed, 35, 1, 1000), used);
+        assert!(was_adjusted(typed, used), "{typed}");
+    }
 }

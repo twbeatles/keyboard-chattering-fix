@@ -107,7 +107,7 @@ pub(crate) unsafe fn browse_sound(hwnd: HWND) {
             let len = file.iter().position(|&c| c == 0).unwrap_or(file.len());
             let picked = String::from_utf16_lossy(&file[..len]);
             set_text(hwnd, ID_EDIT_SOUND_FILE, &picked);
-            mark_dirty(hwnd);
+            mark_dirty(hwnd, ID_EDIT_SOUND_FILE);
         }
     }
 }

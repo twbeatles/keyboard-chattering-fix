@@ -10,13 +10,13 @@
 use super::super::keys::selectable_vks;
 use crate::{
     debounce::GAP_BUCKETS,
-    i18n::strings,
+    i18n::{fill, strings},
     recommend::{Advice, recommend},
 };
 
 use super::model::{
     ComparePoint, KeysSnapshot, RevertAction, advice_line, changes_text, compare_points,
-    compare_text, prefill_ms, render_rows, revert_action, suggested_changes,
+    compare_text, home_advice, prefill_ms, render_rows, revert_action, suggested_changes,
 };
 use super::table::{columns, picker_order};
 use crate::debounce::GAP_BUCKET_MS;
@@ -142,7 +142,7 @@ fn apply_all_changes_suggested_keys_but_not_unfiltered_ones() {
     }
     let many: Vec<(u8, u64, u64)> = (0x41..0x50).map(|vk| (vk, 35, 20)).collect();
     let text = changes_text(strings(Language::En), &many);
-    assert!(text.starts_with("Apply the suggested window to 15 keys"));
+    assert!(text.starts_with("Apply the suggested block window to 15 keys"));
     assert_eq!(
         text.matches(
             " ms
@@ -278,4 +278,33 @@ fn repeat_keys_line_names_the_keys_or_says_there_are_none() {
     assert_eq!(super::model::repeat_keys_line(s, &keys), s.repeat_keys_none);
     keys[0x57] = true;
     assert!(super::model::repeat_keys_line(s, &keys).contains("keys: W ("));
+}
+
+#[test]
+fn home_card_names_what_needs_attention_first() {
+    let s = strings(Language::En);
+    // Nothing measured yet.
+    let empty = KeysSnapshot::empty();
+    assert_eq!(home_advice(s, &empty), s.home_reco_wait);
+    // A has a better window, the left mouse button overlaps: A first.
+    let mut snap = snapshot();
+    assert_eq!(home_advice(s, &snap), fill(s.home_reco_suggest_fmt, &["A"]));
+    // A already uses it: what is left is the worn switch.
+    snap.thresholds[0x41] = (20, true);
+    assert_eq!(
+        home_advice(s, &snap),
+        fill(s.home_reco_overlap_fmt, &["Mouse Left"])
+    );
+    // Only healthy keys with enough data.
+    snap.hist[0x01] = [0; GAP_BUCKETS];
+    assert_eq!(home_advice(s, &snap), s.home_reco_ok);
+    // Many keys: three names and a count.
+    let mut many = snapshot();
+    for vk in 0x43..=0x46 {
+        many.hist[vk] = many.hist[0x41];
+    }
+    assert_eq!(
+        home_advice(s, &many),
+        fill(s.home_reco_suggest_fmt, &["A, C, D and 2 more"])
+    );
 }
