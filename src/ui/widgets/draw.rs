@@ -1,198 +1,28 @@
-//! Controls painted by us: toggle switches, push buttons, tabs, the status
-//! pill, and multi-line text.
+//! Owner-drawn control painting.
 //!
-//! Native themed checkboxes ignore `WM_CTLCOLORSTATIC` text colors, so in
-//! dark mode their labels turn black on gray. Drawing these few controls
-//! ourselves keeps both themes consistent and lets the toggles look like
-//! Windows 11 switches.
-//!
-//! Only the looks are ours. Toggles are real check boxes and tabs real
-//! radio buttons whose `WM_PAINT` is handled in a subclass, so assistive
-//! tools read their state and arrow keys step through the tabs; push buttons
-//! are `BS_OWNERDRAW` and wrapped text is `SS_OWNERDRAW` (`WM_DRAWITEM`).
+//! Single Responsibility: painting toggle switches, push buttons, tabs,
+//! the status pill, and wrapped text. State lives in [`super::state`].
 
-use std::sync::{
-    Mutex,
-    atomic::{AtomicBool, AtomicIsize, Ordering},
-};
+use std::sync::atomic::Ordering;
 
 use windows::Win32::{
-    Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM},
+    Foundation::{COLORREF, HWND, LPARAM, RECT},
     Graphics::Gdi::*,
-    UI::{
-        Controls::*,
-        Input::KeyboardAndMouse::{IsWindowEnabled, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent},
-        Shell::{DefSubclassProc, SetWindowSubclass},
-        WindowsAndMessaging::*,
+    UI::{Controls::*, Input::KeyboardAndMouse::IsWindowEnabled, WindowsAndMessaging::*},
+};
+
+use super::state::{HOME_NOTICE, HOT, PROTECTION_ON, get_toggle};
+use crate::{
+    i18n::Language,
+    ui::{
+        flash::{self, Tone},
+        ids::{ID_HOME_NOTE, ID_SAVE_STATUS, ID_TAB_ADVANCED, ID_TAB_SETTINGS},
+        layout::{Kind, Page, Spec, current_page, sc, spec},
+        paint::{ThemeColors, cached_brush, static_colors, theme_is_dark},
+        settings_form,
+        state::current_lang,
     },
 };
-
-use super::{
-    flash::{self, Tone},
-    ids::{ID_HOME_NOTE, ID_SAVE_STATUS, ID_TAB_ADVANCED, ID_TAB_SETTINGS},
-    layout::{Kind, Page, SPECS, Spec, current_page, sc, spec},
-    paint::{ThemeColors, cached_brush, static_colors, theme_is_dark},
-    settings_form,
-    state::current_lang,
-};
-use crate::i18n::Language;
-
-static TOGGLES: Mutex<Vec<(i32, bool)>> = Mutex::new(Vec::new());
-/// Protection state as last rendered, read by the pill painter so paint
-/// paths never lock the hook's shared state.
-static PROTECTION_ON: AtomicBool = AtomicBool::new(true);
-/// Whether the line under the protection switch is a notice (why nothing is
-/// filtered) rather than the plain description.
-static HOME_NOTICE: AtomicBool = AtomicBool::new(false);
-/// The button under the mouse pointer (window handle, 0 = none).
-static HOT: AtomicIsize = AtomicIsize::new(0);
-
-const BUTTON_SUBCLASS_ID: usize = 0x4B43_4856; // "KCHV"
-
-pub(crate) fn get_toggle(id: i32) -> bool {
-    TOGGLES
-        .lock()
-        .unwrap()
-        .iter()
-        .find(|(i, _)| *i == id)
-        .is_some_and(|(_, on)| *on)
-}
-
-fn store_toggle(id: i32, on: bool) {
-    let mut t = TOGGLES.lock().unwrap();
-    match t.iter_mut().find(|(i, _)| *i == id) {
-        Some(slot) => slot.1 = on,
-        None => t.push((id, on)),
-    }
-}
-
-pub(crate) unsafe fn set_toggle(parent: HWND, id: i32, on: bool) {
-    unsafe {
-        store_toggle(id, on);
-        if let Ok(h) = GetDlgItem(Some(parent), id) {
-            let check = if on { BST_CHECKED } else { BST_UNCHECKED };
-            SendMessageW(h, BM_SETCHECK, Some(WPARAM(check.0 as usize)), None);
-            let _ = InvalidateRect(Some(h), None, false);
-        }
-    }
-}
-
-/// Check the tab of the page being shown (the others are unchecked), which
-/// also makes it the one the Tab key stops at.
-pub(crate) unsafe fn sync_tabs(parent: HWND) {
-    unsafe {
-        for page in Page::ALL {
-            if let Ok(h) = GetDlgItem(Some(parent), page.tab_id()) {
-                let check = if page == current_page() {
-                    BST_CHECKED
-                } else {
-                    BST_UNCHECKED
-                };
-                SendMessageW(h, BM_SETCHECK, Some(WPARAM(check.0 as usize)), None);
-            }
-        }
-    }
-}
-
-/// Repaint one control.
-pub(crate) unsafe fn repaint(parent: HWND, id: i32) {
-    unsafe {
-        if let Ok(h) = GetDlgItem(Some(parent), id) {
-            let _ = InvalidateRect(Some(h), None, false);
-        }
-    }
-}
-
-/// Flip a toggle after a click and return its new state.
-pub(crate) unsafe fn flip_toggle(parent: HWND, id: i32) -> bool {
-    unsafe {
-        let on = !get_toggle(id);
-        set_toggle(parent, id, on);
-        on
-    }
-}
-
-pub(crate) fn set_protection_on(on: bool) {
-    PROTECTION_ON.store(on, Ordering::Relaxed);
-}
-
-pub(crate) fn set_home_notice(on: bool) {
-    HOME_NOTICE.store(on, Ordering::Relaxed);
-}
-
-/// Subclass every button: follow the mouse so it can react before the
-/// click, and paint the toggles and tabs.
-pub(crate) unsafe fn install_buttons(parent: HWND) {
-    unsafe {
-        for spec in SPECS.iter().filter(|s| s.kind.is_button()) {
-            if let Ok(h) = GetDlgItem(Some(parent), spec.id) {
-                let _ = SetWindowSubclass(h, Some(button_proc), BUTTON_SUBCLASS_ID, 0);
-            }
-        }
-    }
-}
-
-unsafe extern "system" fn button_proc(
-    hwnd: HWND,
-    msg: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-    _id: usize,
-    _data: usize,
-) -> LRESULT {
-    unsafe {
-        let me = hwnd.0 as isize;
-        match msg {
-            WM_MOUSEMOVE if HOT.swap(me, Ordering::Relaxed) != me => {
-                let mut track = TRACKMOUSEEVENT {
-                    cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
-                    dwFlags: TME_LEAVE,
-                    hwndTrack: hwnd,
-                    dwHoverTime: 0,
-                };
-                let _ = TrackMouseEvent(&mut track);
-                let _ = InvalidateRect(Some(hwnd), None, false);
-            }
-            // `WM_MOUSELEAVE`, or hidden under the pointer by a page switch.
-            0x02A3 | WM_SHOWWINDOW
-                if HOT
-                    .compare_exchange(me, 0, Ordering::Relaxed, Ordering::Relaxed)
-                    .is_ok() =>
-            {
-                let _ = InvalidateRect(Some(hwnd), None, false);
-            }
-            _ => {}
-        }
-        // The stock painting is bypassed, not adjusted: it cross-fades from
-        // the previous look, which left two tabs looking selected.
-        let ours = spec(GetWindowLongW(hwnd, GWL_ID))
-            .filter(|s| s.kind.is_toggle() || s.kind == Kind::Tab);
-        if let Some(spec) = ours {
-            match msg {
-                WM_ERASEBKGND => return LRESULT(1),
-                WM_PAINT => {
-                    let mut ps = PAINTSTRUCT::default();
-                    let hdc = BeginPaint(hwnd, &mut ps);
-                    draw_checkable(hwnd, hdc, spec);
-                    let _ = EndPaint(hwnd, &ps);
-                    return LRESULT(0);
-                }
-                WM_PRINTCLIENT => {
-                    draw_checkable(hwnd, HDC(wparam.0 as *mut _), spec);
-                    return LRESULT(0);
-                }
-                BM_SETSTATE | BM_SETCHECK | WM_ENABLE | WM_SETFOCUS | WM_KILLFOCUS
-                | WM_UPDATEUISTATE | WM_SETTEXT => {
-                    let result = DefSubclassProc(hwnd, msg, wparam, lparam);
-                    let _ = InvalidateRect(Some(hwnd), None, false);
-                    return result;
-                }
-                _ => {}
-            }
-        }
-        DefSubclassProc(hwnd, msg, wparam, lparam)
-    }
-}
 
 /// One filled shape of an owner-drawn control, in device pixels.
 #[derive(Clone, Copy)]
@@ -394,7 +224,7 @@ pub(crate) unsafe fn draw_item(lparam: LPARAM) -> bool {
 }
 
 /// Paint a toggle or tab in its current state.
-unsafe fn draw_checkable(h: HWND, hdc: HDC, spec: &Spec) {
+pub(super) unsafe fn draw_checkable(h: HWND, hdc: HDC, spec: &Spec) {
     unsafe {
         let state = SendMessageW(h, BM_GETSTATE, None, None).0 as u32;
         let look = Look {
@@ -699,23 +529,5 @@ unsafe fn draw_button(h: HWND, hdc: HDC, rc: RECT, spec: &Spec, look: Look) {
             _ => {}
         }
         SelectObject(hdc, old_font);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn toggle_state_round_trips_per_id() {
-        // IDs outside the real layout so parallel UI tests cannot collide.
-        store_toggle(9001, true);
-        store_toggle(9002, false);
-        assert!(get_toggle(9001));
-        assert!(!get_toggle(9002));
-        store_toggle(9001, false);
-        assert!(!get_toggle(9001));
-        // Unknown controls read as off instead of panicking.
-        assert!(!get_toggle(9999));
     }
 }

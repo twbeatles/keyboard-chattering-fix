@@ -1,39 +1,12 @@
-//! Foreground check on the 500 ms timer: pause protection while a listed or
-//! full-screen app is in front (games, anti-cheat), or for a set time
-//! (tray menu), and notice windows that run as administrator, whose input a
-//! non-elevated hook cannot see.
+//! Pure app-rule policy: parsing, validation, and pause reasons.
 //!
-//! The process name and elevation are looked up only when the foreground
-//! window changes; the hook reads a single `suspended` flag.
+//! Single Responsibility: everything here is pure and unit-tested — no
+//! Win32 calls, no statics. The UI thread glue lives in [`super::state`]
+//! and [`super::probe`], orchestration in the parent module.
 
-use std::{
-    sync::{Mutex, OnceLock},
-    time::Instant,
-};
+use windows::Win32::Foundation::RECT;
 
-use windows::{
-    Win32::{
-        Foundation::{CloseHandle, HANDLE, HWND, RECT},
-        Graphics::Gdi::{
-            GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
-        },
-        Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation},
-        System::Threading::{
-            GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_NAME_WIN32,
-            PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
-        },
-        UI::WindowsAndMessaging::{
-            GetClassNameW, GetDesktopWindow, GetForegroundWindow, GetShellWindow, GetWindowRect,
-            GetWindowThreadProcessId,
-        },
-    },
-    core::PWSTR,
-};
-
-use crate::{
-    app::state::SHARED,
-    i18n::{Strings, fill},
-};
+use crate::i18n::{Strings, fill};
 
 /// Normalized app names from the settings text (`game.exe; Other.EXE`):
 /// lowercase, without `.exe`. Separators: `;` `,` `/` and line breaks.
@@ -117,7 +90,6 @@ pub(crate) enum AppRuleIssue {
 /// Pure and unit-tested; the caller decides when to show the result.
 pub(crate) fn validate_app_rules(apps_text: &str, profiles_text: &str) -> Vec<AppRuleIssue> {
     let mut issues = Vec::new();
-    // Normalized (name, clamped ms); mirrors `parse_app_profiles` exactly.
     let mut seen: Vec<(String, u64)> = Vec::new();
     // (issue index, name) for duplicates, fixed to the final value below.
     let mut dup_fix: Vec<(usize, String)> = Vec::new();
@@ -252,239 +224,6 @@ pub(crate) fn pause_reason(
     }
 }
 
-// --- Window glue (UI thread) ---------------------------------------------
-
-struct Config {
-    apps: Vec<String>,
-    profiles: Vec<(String, u64)>,
-    fullscreen: bool,
-    /// Raw field texts as last configured, so the save dialog only reports
-    /// app-rule problems when the user actually changed these fields
-    /// (ISSUE-002): re-showing the same warning on every save trains users
-    /// to dismiss it.
-    apps_raw: String,
-    profiles_raw: String,
-}
-
-struct Cache {
-    hwnd: isize,
-    exe: String,
-    elevated: bool,
-}
-
-static CONFIG: Mutex<Config> = Mutex::new(Config {
-    apps: Vec::new(),
-    profiles: Vec::new(),
-    fullscreen: false,
-    apps_raw: String::new(),
-    profiles_raw: String::new(),
-});
-static CACHE: Mutex<Cache> = Mutex::new(Cache {
-    hwnd: 0,
-    exe: String::new(),
-    elevated: false,
-});
-/// (pause reason, elevated window in front while we are not elevated).
-static STATUS: Mutex<(Option<Pause>, bool)> = Mutex::new((None, false));
-/// Pause for a set time: when it ends, and that local time as `HH:MM`.
-static TIMED: Mutex<Option<(Instant, String)>> = Mutex::new(None);
-
-/// Start (`Some`) or cancel (`None`) a pause for a set time. The next
-/// [`tick`] applies it.
-pub(crate) fn set_timed_pause(until: Option<(Instant, String)>) {
-    *TIMED.lock().unwrap() = until;
-}
-
-pub(crate) fn timed_pause_active() -> bool {
-    TIMED.lock().unwrap().is_some()
-}
-
-/// Clear a pause for a set time that has run out; `true` when one did.
-pub(crate) fn end_expired_pause(now: Instant) -> bool {
-    let mut timed = TIMED.lock().unwrap();
-    if timed.as_ref().is_some_and(|(until, _)| now >= *until) {
-        *timed = None;
-        return true;
-    }
-    false
-}
-
-/// Apply the saved choices (startup and every save).
-pub(crate) fn configure(apps: &str, profiles: &str, fullscreen: bool) {
-    let mut c = CONFIG.lock().unwrap();
-    c.apps = parse_app_list(apps);
-    c.profiles = parse_app_profiles(profiles);
-    c.fullscreen = fullscreen;
-    c.apps_raw = apps.to_string();
-    c.profiles_raw = profiles.to_string();
-    // Re-evaluate the current window on the next tick.
-    CACHE.lock().unwrap().hwnd = 0;
-}
-
-/// Raw app field texts as last configured.
-pub(crate) fn configured_app_texts() -> (String, String) {
-    let c = CONFIG.lock().unwrap();
-    (c.apps_raw.clone(), c.profiles_raw.clone())
-}
-
-/// Whether the app-rule warning deserves a dialog: there are problems and
-/// the fields changed since they were last configured. Unchanged fields
-/// with known quirks stay quiet instead of nagging on every save.
-pub(crate) fn app_problems_worth_showing(
-    prev: (&str, &str),
-    current: (&str, &str),
-    issues: &[AppRuleIssue],
-) -> bool {
-    !issues.is_empty() && prev != current
-}
-
-/// Current pause reason and whether an elevated window is in front.
-pub(crate) fn status() -> (Option<Pause>, bool) {
-    STATUS.lock().unwrap().clone()
-}
-
-/// Whether this process runs elevated (checked once).
-pub(crate) fn self_elevated() -> bool {
-    static ELEVATED: OnceLock<bool> = OnceLock::new();
-    *ELEVATED.get_or_init(|| unsafe { token_elevated(GetCurrentProcess()).unwrap_or(false) })
-}
-
-unsafe fn token_elevated(process: HANDLE) -> Option<bool> {
-    unsafe {
-        let mut token = HANDLE::default();
-        OpenProcessToken(process, TOKEN_QUERY, &mut token).ok()?;
-        let mut elevation = TOKEN_ELEVATION::default();
-        let mut len = 0u32;
-        let ok = GetTokenInformation(
-            token,
-            TokenElevation,
-            Some(&mut elevation as *mut _ as *mut _),
-            std::mem::size_of::<TOKEN_ELEVATION>() as u32,
-            &mut len,
-        )
-        .is_ok();
-        let _ = CloseHandle(token);
-        ok.then_some(elevation.TokenIsElevated != 0)
-    }
-}
-
-/// File name and elevation of a process. A token that cannot be read
-/// belongs to a process above our integrity level: treat it as elevated.
-unsafe fn describe_process(pid: u32) -> (String, bool) {
-    unsafe {
-        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
-            return (String::new(), false);
-        };
-        let mut buf = [0u16; 1024];
-        let mut len = buf.len() as u32;
-        let exe = if QueryFullProcessImageNameW(
-            process,
-            PROCESS_NAME_WIN32,
-            PWSTR(buf.as_mut_ptr()),
-            &mut len,
-        )
-        .is_ok()
-        {
-            let full = String::from_utf16_lossy(&buf[..len as usize]);
-            full.rsplit(['\\', '/']).next().unwrap_or("").to_string()
-        } else {
-            String::new()
-        };
-        let elevated = token_elevated(process).unwrap_or(true);
-        let _ = CloseHandle(process);
-        (exe, elevated)
-    }
-}
-
-/// Desktop and shell windows are never "full-screen apps".
-unsafe fn is_shell(hwnd: HWND) -> bool {
-    unsafe {
-        if hwnd == GetDesktopWindow() || hwnd == GetShellWindow() {
-            return true;
-        }
-        let mut class = [0u16; 32];
-        let n = GetClassNameW(hwnd, &mut class) as usize;
-        let class = String::from_utf16_lossy(&class[..n]);
-        matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd")
-    }
-}
-
-unsafe fn is_fullscreen(hwnd: HWND) -> bool {
-    unsafe {
-        if is_shell(hwnd) {
-            return false;
-        }
-        let mut win = RECT::default();
-        if GetWindowRect(hwnd, &mut win).is_err() {
-            return false;
-        }
-        let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-        let mut info = MONITORINFO {
-            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        GetMonitorInfoW(monitor, &mut info).as_bool() && covers_monitor(win, info.rcMonitor)
-    }
-}
-
-/// Timer tick. `own` is the main window (never paused for itself).
-/// Returns whether the status changed.
-pub(crate) unsafe fn tick(own: HWND) -> bool {
-    unsafe {
-        let fg = GetForegroundWindow();
-        let (apps, profiles, pause_fullscreen) = {
-            let c = CONFIG.lock().unwrap();
-            (c.apps.clone(), c.profiles.clone(), c.fullscreen)
-        };
-        let timed = TIMED.lock().unwrap().as_ref().map(|(_, at)| at.clone());
-        // Block window for the front app, if it has its own profile
-        // (`None` = global window). Updated even when the pause reason did
-        // not change: switching between two unlisted profiled apps leaves
-        // the pause state alone but must still swap the threshold.
-        let mut want_app: Option<u64> = None;
-        let mut next = if fg.is_invalid() || fg == own {
-            (None, false)
-        } else {
-            let (exe, elevated) = {
-                let mut cache = CACHE.lock().unwrap();
-                if cache.hwnd != fg.0 as isize {
-                    let mut pid = 0u32;
-                    GetWindowThreadProcessId(fg, Some(&mut pid));
-                    let (exe, elevated) = describe_process(pid);
-                    *cache = Cache {
-                        hwnd: fg.0 as isize,
-                        exe,
-                        elevated,
-                    };
-                }
-                (cache.exe.clone(), cache.elevated)
-            };
-            want_app = active_profile(&profiles, &exe);
-            let listed = app_listed(&apps, &exe);
-            let fullscreen = pause_fullscreen && !listed && is_fullscreen(fg);
-            let reason = pause_reason(listed, fullscreen, pause_fullscreen, &exe);
-            (reason, elevated && !self_elevated())
-        };
-        next.0 = with_timed_pause(timed, next.0);
-        let changed = {
-            let mut st = STATUS.lock().unwrap();
-            let changed = *st != next;
-            *st = next.clone();
-            changed
-        };
-        if let Some(shared) = SHARED.get() {
-            let mut g = shared.lock().unwrap();
-            if changed {
-                g.suspended = next.0.is_some();
-            }
-            if g.debouncer.app_threshold_ms() != want_app {
-                g.debouncer.set_app_threshold(want_app);
-            }
-        }
-        changed
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -551,14 +290,14 @@ mod tests {
         assert_eq!(active_profile(&profiles, "editor.exe"), Some(0));
         assert_eq!(active_profile(&profiles, "other.exe"), None);
         assert_eq!(active_profile(&profiles, ""), None);
-        assert_eq!(active_profile(&[], "game.exe"), None);
+        assert!(active_profile(&[], "game.exe").is_none());
     }
 
     #[test]
     fn app_rule_validation_names_every_cause() {
         // Valid rules report nothing.
         assert!(validate_app_rules("", "").is_empty());
-        assert!(validate_app_rules("game.exe", "game.exe=80").len() == 1); // overlap only
+        assert_eq!(validate_app_rules("game.exe", "game.exe=80").len(), 1); // overlap only
         assert!(validate_app_rules("other.exe", "game.exe=80; edit.exe=0").is_empty());
         // Empty fragments from trailing separators stay silent.
         assert!(validate_app_rules("", "game.exe=80; ").is_empty());
@@ -602,9 +341,8 @@ mod tests {
                 winner: 50,
             }]
         );
-        // Boundary shapes from the audit's isolated parser run: a value
-        // containing '=' is a bad value, bare names and empty sides are
-        // ignored, and clamping is reported per occurrence.
+        // Boundary shapes: a value containing '=' is a bad value, bare names
+        // and empty sides are ignored, and clamping is reported per occurrence.
         assert_eq!(
             validate_app_rules("", "a=b=c"),
             [AppRuleIssue::BadValue {
@@ -693,26 +431,6 @@ mod tests {
     }
 
     #[test]
-    fn app_warning_shows_only_for_changed_fields_with_problems() {
-        let issues = validate_app_rules("", "plain");
-        assert!(!issues.is_empty());
-        // Changed fields with problems: show.
-        assert!(app_problems_worth_showing(("", ""), ("", "plain"), &issues));
-        // Same text as last configured: quiet, even with problems.
-        assert!(!app_problems_worth_showing(
-            ("", "plain"),
-            ("", "plain"),
-            &issues
-        ));
-        // No problems: quiet even when the fields changed.
-        assert!(!app_problems_worth_showing(
-            ("", ""),
-            ("", "game.exe=80"),
-            &validate_app_rules("", "game.exe=80")
-        ));
-    }
-
-    #[test]
     fn listed_apps_win_and_full_screen_needs_the_option() {
         assert_eq!(
             pause_reason(true, true, true, "game.exe"),
@@ -735,18 +453,5 @@ mod tests {
         );
         assert_eq!(with_timed_pause(None, app.clone()), app);
         assert_eq!(with_timed_pause(None, None), None);
-    }
-
-    #[test]
-    fn a_timed_pause_ends_once_its_time_is_up() {
-        let start = Instant::now();
-        let until = start + std::time::Duration::from_secs(900);
-        set_timed_pause(Some((until, "14:30".into())));
-        assert!(timed_pause_active());
-        assert!(!end_expired_pause(start));
-        assert!(timed_pause_active());
-        assert!(end_expired_pause(until));
-        assert!(!timed_pause_active());
-        assert!(!end_expired_pause(until), "ends only once");
     }
 }

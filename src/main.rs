@@ -22,8 +22,12 @@
 //!   `dark_menu`/`session`/`proc`), `stats` (`model`/`render`/`tick`/`update`),
 //!   `history` (`view`/`clock`/`rows`/`csv`/`table`), `keys_page`
 //!   (`model`/`table`/`actions`), `layout` (`page`/`kinds`/`specs`/`query`/
-//!   `state`), `settings_form` (`fields`/`persist`/`sound`/`save`), plus tray,
-//!   paint, commands, update flow
+//!   `state`), `settings_form` (`fields`/`persist`/`sound`/`save`),
+//!   `commands` (`window`/`protection`/`cleaning`/`trends`/`shell`),
+//!   `foreground` (`rules`/`state`/`probe`), `hotkeys`
+//!   (`parse`/`capture`/`register`), `widgets` (`state`/`subclass`/`draw`),
+//!   `paint` (`theme`/`detection`/`brushes`/`fonts`/`chrome`), plus tray,
+//!   text, controls, update flow
 //! - `updater`: signed release-update client over GitHub Releases — `staging`
 //!   (`guard`/`helper`/`stage`/`launch`) among `error`/`model`/`version`/
 //!   `canonical`/`manifest`/`http`
